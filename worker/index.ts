@@ -9,6 +9,7 @@ import {
   updateAdminQuestion,
   updateAdminTheme,
 } from "./routes/admin-content";
+import { generateAdminQuestions } from "./routes/admin-ai";
 import { adminUsers, updateAdminUser } from "./routes/admin-users";
 import {
   adminDailyChallenges,
@@ -62,6 +63,8 @@ function methodNotAllowed(request: Request, methods: string[]): Response {
   });
 }
 
+const GENERATE_QUESTIONS_SUFFIX = "/generate-questions";
+
 function pathIdentifier(pathname: string, prefix: string): string | null {
   if (!pathname.startsWith(prefix)) return null;
   const encodedId = pathname.slice(prefix.length);
@@ -111,6 +114,15 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     return request.method === "PATCH"
       ? updateAdminDailyChallenge(request, env, adminDailyChallengeId)
       : deleteAdminDailyChallenge(request, env, adminDailyChallengeId);
+  }
+
+  const generationThemeId = pathname.endsWith(GENERATE_QUESTIONS_SUFFIX)
+    ? pathIdentifier(pathname.slice(0, -GENERATE_QUESTIONS_SUFFIX.length), "/api/admin/themes/")
+    : null;
+  if (generationThemeId !== null) {
+    if (request.method !== "POST") return methodNotAllowed(request, ["POST"]);
+    await requireAdminUser(request, env);
+    return generateAdminQuestions(request, env, generationThemeId);
   }
 
   const adminThemeId = pathIdentifier(pathname, "/api/admin/themes/");

@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
+import AdminAiQuestionsSheet from "@/components/admin/AdminAiQuestionsSheet.vue";
+import {
+  answerSummary,
+  isChoiceKind,
+  isStructuredKind,
+  kindLabels,
+} from "@/components/admin/questionSummary";
 import { api, ApiError } from "@/services/api";
 import type {
   AdminAnswerChoice,
@@ -14,19 +22,35 @@ import type {
   QuestionStatus,
 } from "@/types/domain";
 
+type StatusFilter = "all" | QuestionStatus;
+
+const route = useRoute();
+const router = useRouter();
+
 const catalog = ref<AdminCatalog>({ schoolLevels: [], subjects: [] });
 const themes = ref<AdminTheme[]>([]);
 const questions = ref<AdminQuestion[]>([]);
-const selectedTheme = ref<AdminTheme | null>(null);
 const editingThemeId = ref<string | null>(null);
 const editingQuestionId = ref<string | null>(null);
 const showThemeForm = ref(false);
 const showQuestionForm = ref(false);
+const showAiSheet = ref(false);
 const isLoading = ref(true);
 const isLoadingQuestions = ref(false);
 const isSaving = ref(false);
 const errorMessage = ref("");
 const successMessage = ref("");
+const questionColumn = ref<HTMLElement | null>(null);
+
+const themeSearch = ref("");
+const subjectFilter = ref("");
+const levelFilter = ref("");
+const statusFilter = ref<StatusFilter>("all");
+
+let successTimer: ReturnType<typeof setTimeout> | undefined;
+let themeFormSnapshot = "";
+let questionFormSnapshot = "";
+let themeListScroll = 0;
 
 const themeForm = reactive<AdminThemeInput>({
   title: "",
@@ -53,16 +77,6 @@ const questionForm = reactive<Omit<AdminQuestionInput, "choices" | "items">>({
 const choices = ref<AdminAnswerChoice[]>([]);
 const items = ref<AdminQuestionItem[]>([]);
 
-const kindLabels: Record<QuestionKind, string> = {
-  multiple_choice: "QCM",
-  true_false: "Vrai / faux",
-  short_answer: "Réponse libre",
-  numeric: "Réponse numérique",
-  fill_in_blank: "Texte à trous",
-  ordering: "Mise en ordre",
-  matching: "Association",
-};
-
 const questionKindOptions = Object.entries(kindLabels) as [QuestionKind, string][];
 
 const statusLabels: Record<QuestionStatus, string> = {
@@ -70,6 +84,67 @@ const statusLabels: Record<QuestionStatus, string> = {
   published: "Publiée",
   archived: "Archivée",
 };
+
+const statusFilterLabels: Record<QuestionStatus, string> = {
+  published: "Publiées",
+  draft: "Brouillons",
+  archived: "Archivées",
+};
+
+const statusOptions = Object.entries(statusLabels) as [QuestionStatus, string][];
+
+const selectedThemeId = computed(() =>
+  typeof route.query.theme === "string" ? route.query.theme : null,
+);
+
+const selectedTheme = computed(
+  () => themes.value.find((theme) => theme.id === selectedThemeId.value) ?? null,
+);
+
+function normalized(value: string): string {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
+}
+
+const subjectFilters = computed(() =>
+  catalog.value.subjects
+    .map((subject) => ({
+      ...subject,
+      themeCount: themes.value.filter((theme) => theme.subject.id === subject.id).length,
+    }))
+    .filter((subject) => subject.themeCount > 0),
+);
+
+const levelOptions = computed(() =>
+  catalog.value.schoolLevels.filter((level) =>
+    themes.value.some((theme) => theme.schoolLevel.id === level.id),
+  ),
+);
+
+const filteredThemes = computed(() => {
+  const search = normalized(themeSearch.value.trim());
+  return themes.value.filter(
+    (theme) =>
+      (!subjectFilter.value || theme.subject.id === subjectFilter.value) &&
+      (!levelFilter.value || theme.schoolLevel.id === levelFilter.value) &&
+      (!search || normalized(`${theme.title} ${theme.summary}`).includes(search)),
+  );
+});
+
+const hasThemeFilters = computed(
+  () => Boolean(themeSearch.value.trim() || subjectFilter.value || levelFilter.value),
+);
+
+const statusCounts = computed(() => {
+  const counts: Record<QuestionStatus, number> = { draft: 0, published: 0, archived: 0 };
+  for (const question of questions.value) counts[question.status] += 1;
+  return counts;
+});
+
+const filteredQuestions = computed(() =>
+  statusFilter.value === "all"
+    ? questions.value
+    : questions.value.filter((question) => question.status === statusFilter.value),
+);
 
 function messageFrom(error: unknown): string {
   return error instanceof ApiError ? error.message : "Une erreur inattendue est survenue.";
@@ -80,19 +155,39 @@ function clearMessages(): void {
   successMessage.value = "";
 }
 
+function showSuccess(message: string): void {
+  successMessage.value = message;
+  clearTimeout(successTimer);
+  successTimer = setTimeout(() => {
+    successMessage.value = "";
+  }, 4000);
+}
+
+function resetThemeFilters(): void {
+  themeSearch.value = "";
+  subjectFilter.value = "";
+  levelFilter.value = "";
+}
+
+async function loadAllThemes(): Promise<AdminTheme[]> {
+  const loaded: AdminTheme[] = [];
+  for (;;) {
+    const response = await api.admin.themes(loaded.length);
+    loaded.push(...response.themes);
+    if (!response.pagination.hasMore || response.themes.length === 0) return loaded;
+  }
+}
+
 async function loadWorkspace(): Promise<void> {
-  isLoading.value = true;
-  clearMessages();
+  isLoading.value = themes.value.length === 0;
+  errorMessage.value = "";
   try {
-    const [catalogResponse, themesResponse] = await Promise.all([
+    const [catalogResponse, loadedThemes] = await Promise.all([
       api.admin.catalog(),
-      api.admin.themes(),
+      loadAllThemes(),
     ]);
     catalog.value = catalogResponse;
-    themes.value = themesResponse.themes;
-    if (selectedTheme.value) {
-      selectedTheme.value = themes.value.find((theme) => theme.id === selectedTheme.value?.id) ?? null;
-    }
+    themes.value = loadedThemes;
   } catch (error) {
     errorMessage.value = messageFrom(error);
   } finally {
@@ -100,15 +195,92 @@ async function loadWorkspace(): Promise<void> {
   }
 }
 
+async function loadQuestions(themeId: string): Promise<void> {
+  isLoadingQuestions.value = true;
+  errorMessage.value = "";
+  try {
+    const response = await api.admin.questions(themeId);
+    if (selectedThemeId.value === themeId) questions.value = response.questions;
+  } catch (error) {
+    errorMessage.value = messageFrom(error);
+  } finally {
+    isLoadingQuestions.value = false;
+  }
+}
+
+watch(
+  selectedThemeId,
+  (themeId, previousThemeId) => {
+    questions.value = [];
+    statusFilter.value = "all";
+    showQuestionForm.value = false;
+    showAiSheet.value = false;
+    if (themeId) {
+      void loadQuestions(themeId);
+      // Sur mobile, les questions remplacent la liste des thèmes : on remonte en haut de la colonne.
+      void nextTick(() => {
+        const top = questionColumn.value?.getBoundingClientRect().top ?? 0;
+        if (top < 0) questionColumn.value?.scrollIntoView({ block: "start" });
+      });
+    } else if (previousThemeId) {
+      void nextTick(() => window.scrollTo({ top: themeListScroll }));
+    }
+  },
+  { immediate: true },
+);
+
+function openTheme(theme: AdminTheme): void {
+  if (theme.id === selectedThemeId.value) return;
+  clearMessages();
+  if (!selectedThemeId.value) themeListScroll = window.scrollY;
+  // Une entrée d’historique par thème : le bouton retour du téléphone ramène à la liste.
+  void router.push({ query: { ...route.query, theme: theme.id } });
+}
+
+function closeTheme(): void {
+  const previous = window.history.state?.back;
+  const previousRoute = typeof previous === "string" ? router.resolve(previous) : null;
+  if (previousRoute?.name === route.name && !previousRoute?.query.theme) {
+    router.back();
+  } else {
+    void router.replace({ query: { ...route.query, theme: undefined } });
+  }
+}
+
+function themeFormState(): string {
+  return JSON.stringify(themeForm);
+}
+
+function questionFormState(): string {
+  return JSON.stringify({ questionForm, choices: choices.value, items: items.value });
+}
+
+function confirmDiscard(isDirty: boolean): boolean {
+  return !isDirty || window.confirm("Abandonner les modifications non enregistrées ?");
+}
+
+function closeThemeForm(): void {
+  if (!confirmDiscard(themeFormState() !== themeFormSnapshot)) return;
+  showThemeForm.value = false;
+  errorMessage.value = "";
+}
+
+function closeQuestionForm(): void {
+  if (!confirmDiscard(questionFormState() !== questionFormSnapshot)) return;
+  showQuestionForm.value = false;
+  errorMessage.value = "";
+}
+
 function newTheme(): void {
   clearMessages();
   editingThemeId.value = null;
   themeForm.title = "";
   themeForm.summary = "";
-  themeForm.subjectId = catalog.value.subjects[0]?.id ?? "";
-  themeForm.schoolLevelId = catalog.value.schoolLevels[0]?.id ?? "";
+  themeForm.subjectId = subjectFilter.value || (catalog.value.subjects[0]?.id ?? "");
+  themeForm.schoolLevelId = levelFilter.value || (catalog.value.schoolLevels[0]?.id ?? "");
   themeForm.position = themes.value.length;
   themeForm.isActive = true;
+  themeFormSnapshot = themeFormState();
   showThemeForm.value = true;
 }
 
@@ -121,6 +293,7 @@ function editTheme(theme: AdminTheme): void {
   themeForm.schoolLevelId = theme.schoolLevel.id;
   themeForm.position = theme.position;
   themeForm.isActive = theme.isActive;
+  themeFormSnapshot = themeFormState();
   showThemeForm.value = true;
 }
 
@@ -129,32 +302,18 @@ async function saveTheme(): Promise<void> {
   clearMessages();
   try {
     const input: AdminThemeInput = { ...themeForm };
+    const isCreation = !editingThemeId.value;
     const response = editingThemeId.value
       ? await api.admin.updateTheme(editingThemeId.value, input)
       : await api.admin.createTheme(input);
-    const savedMessage = `Le thème « ${response.theme.title} » a été enregistré.`;
     showThemeForm.value = false;
     await loadWorkspace();
-    successMessage.value = savedMessage;
+    showSuccess(`Le thème « ${response.theme.title} » a été enregistré.`);
+    if (isCreation) openTheme(response.theme);
   } catch (error) {
     errorMessage.value = messageFrom(error);
   } finally {
     isSaving.value = false;
-  }
-}
-
-async function selectTheme(theme: AdminTheme): Promise<void> {
-  selectedTheme.value = theme;
-  questions.value = [];
-  showQuestionForm.value = false;
-  isLoadingQuestions.value = true;
-  clearMessages();
-  try {
-    questions.value = (await api.admin.questions(theme.id)).questions;
-  } catch (error) {
-    errorMessage.value = messageFrom(error);
-  } finally {
-    isLoadingQuestions.value = false;
   }
 }
 
@@ -183,14 +342,6 @@ function defaultItems(kind: QuestionKind): AdminQuestionItem[] {
   }));
 }
 
-function isChoiceKind(kind: QuestionKind): boolean {
-  return kind === "multiple_choice" || kind === "true_false";
-}
-
-function isStructuredKind(kind: QuestionKind): boolean {
-  return kind === "fill_in_blank" || kind === "ordering" || kind === "matching";
-}
-
 function newQuestion(): void {
   if (!selectedTheme.value) return;
   clearMessages();
@@ -208,6 +359,7 @@ function newQuestion(): void {
   questionForm.status = "draft";
   choices.value = defaultChoices("multiple_choice");
   items.value = [];
+  questionFormSnapshot = questionFormState();
   showQuestionForm.value = true;
 }
 
@@ -234,15 +386,33 @@ function editQuestion(question: AdminQuestion): void {
     answer: item.answer,
     acceptedAnswers: [...item.acceptedAnswers],
   }));
+  questionFormSnapshot = questionFormState();
   showQuestionForm.value = true;
 }
 
-function changeQuestionKind(): void {
-  choices.value = defaultChoices(questionForm.kind);
-  items.value = defaultItems(questionForm.kind);
+function hasAnswerContent(): boolean {
+  return (
+    Boolean(questionForm.expectedAnswer?.trim()) ||
+    questionForm.acceptedAnswers.some((answer) => answer.trim()) ||
+    (questionForm.kind === "multiple_choice" && choices.value.some((choice) => choice.label.trim())) ||
+    items.value.some((item) => item.prompt.trim() || item.answer.trim())
+  );
+}
+
+function selectQuestionKind(kind: QuestionKind): void {
+  if (kind === questionForm.kind) return;
+  if (
+    hasAnswerContent() &&
+    !window.confirm("Changer de type efface les réponses déjà saisies. Continuer ?")
+  ) {
+    return;
+  }
+  questionForm.kind = kind;
+  choices.value = defaultChoices(kind);
+  items.value = defaultItems(kind);
   questionForm.expectedAnswer = "";
   questionForm.acceptedAnswers = [];
-  questionForm.numericTolerance = questionForm.kind === "numeric" ? 0 : null;
+  questionForm.numericTolerance = kind === "numeric" ? 0 : null;
   questionForm.answerUnit = "";
 }
 
@@ -295,12 +465,13 @@ function moveItem(index: number, direction: -1 | 1): void {
 
 async function saveQuestion(): Promise<void> {
   if (!selectedTheme.value) return;
+  const themeId = selectedTheme.value.id;
   isSaving.value = true;
   clearMessages();
   try {
     const input: AdminQuestionInput = {
       ...questionForm,
-      themeId: selectedTheme.value.id,
+      themeId,
       expectedAnswer: questionForm.kind === "short_answer" || questionForm.kind === "numeric"
         ? questionForm.expectedAnswer
         : null,
@@ -326,10 +497,10 @@ async function saveQuestion(): Promise<void> {
     const response = editingQuestionId.value
       ? await api.admin.updateQuestion(editingQuestionId.value, input)
       : await api.admin.createQuestion(input);
-    successMessage.value = `La question « ${response.question.prompt} » a été enregistrée.`;
     showQuestionForm.value = false;
-    await selectTheme(selectedTheme.value);
-    successMessage.value = `La question « ${response.question.prompt} » a été enregistrée.`;
+    // Le thème affiche son nombre de questions : on recharge aussi la liste des thèmes.
+    await Promise.all([loadQuestions(themeId), loadWorkspace()]);
+    showSuccess(`La question « ${response.question.prompt} » a été enregistrée.`);
   } catch (error) {
     errorMessage.value = messageFrom(error);
   } finally {
@@ -337,11 +508,25 @@ async function saveQuestion(): Promise<void> {
   }
 }
 
+async function onAiQuestionsAdded(count: number): Promise<void> {
+  if (!selectedTheme.value) return;
+  statusFilter.value = "all";
+  await Promise.all([loadQuestions(selectedTheme.value.id), loadWorkspace()]);
+  showSuccess(
+    `${count} question${count > 1 ? "s" : ""} ajoutée${count > 1 ? "s" : ""} en brouillon.`,
+  );
+}
+
 onMounted(loadWorkspace);
+onBeforeUnmount(() => clearTimeout(successTimer));
 </script>
 
 <template>
-  <section class="admin-workspace" aria-labelledby="content-title">
+  <section
+    class="admin-workspace"
+    :class="{ 'admin-workspace--theme-open': selectedTheme }"
+    aria-labelledby="content-title"
+  >
     <div class="admin-section-heading">
       <div>
         <p class="eyebrow">Studio pédagogique</p>
@@ -353,84 +538,262 @@ onMounted(loadWorkspace);
       </button>
     </div>
 
-    <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
-    <p v-if="successMessage" class="admin-success" aria-live="polite">{{ successMessage }}</p>
+    <p v-if="errorMessage && !showThemeForm && !showQuestionForm" class="form-error" role="alert">
+      {{ errorMessage }}
+    </p>
     <p v-if="isLoading" class="notice" aria-live="polite">Chargement du contenu…</p>
 
-    <div v-else class="admin-content-layout">
+    <div
+      v-else
+      class="admin-content-layout"
+      :class="{ 'admin-content-layout--theme-open': selectedTheme }"
+    >
       <section class="admin-theme-column" aria-labelledby="themes-title">
         <div class="admin-list-title">
           <h3 id="themes-title">Thèmes</h3>
-          <span>{{ themes.length }}</span>
+          <span>
+            {{ hasThemeFilters ? `${filteredThemes.length} / ${themes.length}` : themes.length }}
+          </span>
         </div>
+
+        <div v-if="themes.length > 0" class="admin-content-filters">
+          <label class="admin-search-field">
+            <span class="sr-only">Rechercher un thème</span>
+            <span aria-hidden="true">🔍</span>
+            <input
+              v-model="themeSearch"
+              type="search"
+              placeholder="Rechercher un thème…"
+              enterkeyhint="search"
+              autocomplete="off"
+            />
+          </label>
+          <div
+            v-if="subjectFilters.length > 1"
+            class="admin-filter-chips"
+            role="group"
+            aria-label="Filtrer par matière"
+          >
+            <button
+              type="button"
+              :aria-pressed="subjectFilter === ''"
+              @click="subjectFilter = ''"
+            >
+              Toutes <small>{{ themes.length }}</small>
+            </button>
+            <button
+              v-for="subject in subjectFilters"
+              :key="subject.id"
+              type="button"
+              :aria-pressed="subjectFilter === subject.id"
+              @click="subjectFilter = subjectFilter === subject.id ? '' : subject.id"
+            >
+              <span aria-hidden="true">{{ subject.icon }}</span>
+              {{ subject.shortName || subject.name }}
+              <small>{{ subject.themeCount }}</small>
+            </button>
+          </div>
+          <label v-if="levelOptions.length > 1" class="form-field admin-level-filter">
+            <span>Niveau</span>
+            <select v-model="levelFilter">
+              <option value="">Tous les niveaux</option>
+              <option v-for="level in levelOptions" :key="level.id" :value="level.id">
+                {{ level.label }}
+              </option>
+            </select>
+          </label>
+        </div>
+
         <p v-if="themes.length === 0" class="admin-empty">
           Aucun thème. Crée le premier pour commencer.
         </p>
-        <div v-else class="admin-theme-list">
-          <article
-            v-for="theme in themes"
+        <div v-else-if="filteredThemes.length === 0" class="admin-empty">
+          <p>Aucun thème ne correspond à ces filtres.</p>
+          <button class="text-button" type="button" @click="resetThemeFilters">
+            Effacer les filtres
+          </button>
+        </div>
+        <ul v-else class="admin-theme-list">
+          <li
+            v-for="theme in filteredThemes"
             :key="theme.id"
-            class="admin-theme-card"
-            :class="{ 'admin-theme-card--selected': selectedTheme?.id === theme.id }"
+            class="admin-theme-item"
+            :class="{
+              'admin-theme-item--selected': selectedThemeId === theme.id,
+              'admin-theme-item--inactive': !theme.isActive,
+            }"
           >
-            <button class="admin-theme-select" type="button" @click="selectTheme(theme)">
+            <button
+              class="admin-theme-select"
+              type="button"
+              :aria-current="selectedThemeId === theme.id ? 'true' : undefined"
+              @click="openTheme(theme)"
+            >
               <span class="admin-theme-icon" aria-hidden="true">{{ theme.subject.icon }}</span>
               <span>
                 <strong>{{ theme.title }}</strong>
                 <small>
-                  {{ theme.subject.name }} · {{ theme.schoolLevel.label }} ·
-                  {{ theme.questionCount }} question{{ theme.questionCount > 1 ? "s" : "" }}
+                  {{ theme.subject.name }} · {{ theme.schoolLevel.label }}
+                </small>
+                <small class="admin-theme-counts">
+                  <span :class="{ 'admin-theme-counts--empty': theme.questionCount === 0 }">
+                    {{ theme.questionCount }} question{{ theme.questionCount > 1 ? "s" : "" }}
+                  </span>
+                  <span v-if="!theme.isActive" class="status-pill--muted">Masqué</span>
                 </small>
               </span>
+              <span class="admin-chevron" aria-hidden="true">›</span>
             </button>
-            <div class="admin-theme-meta">
-              <span :class="theme.isActive ? 'status-pill--active' : 'status-pill--muted'">
-                {{ theme.isActive ? "Actif" : "Masqué" }}
-              </span>
-              <button class="text-button" type="button" @click="editTheme(theme)">Éditer</button>
-            </div>
-          </article>
-        </div>
+            <button
+              class="admin-theme-edit"
+              type="button"
+              :aria-label="`Modifier le thème ${theme.title}`"
+              @click="editTheme(theme)"
+            >
+              <span aria-hidden="true">✎</span>
+            </button>
+          </li>
+        </ul>
       </section>
 
-      <section class="admin-question-column" aria-labelledby="questions-title">
+      <section
+        ref="questionColumn"
+        class="admin-question-column"
+        aria-labelledby="questions-title"
+      >
         <template v-if="selectedTheme">
-          <div class="admin-list-title admin-list-title--actions">
+          <button class="admin-back-button" type="button" @click="closeTheme">
+            <span aria-hidden="true">←</span>
+            Tous les thèmes
+          </button>
+
+          <header class="admin-theme-detail">
+            <span class="admin-theme-icon admin-theme-icon--large" aria-hidden="true">
+              {{ selectedTheme.subject.icon }}
+            </span>
             <div>
-              <p class="eyebrow">{{ selectedTheme.subject.name }} · {{ selectedTheme.schoolLevel.label }}</p>
-              <h3 id="questions-title">{{ selectedTheme.title }}</h3>
-            </div>
-            <button class="compact-button compact-button--primary" type="button" @click="newQuestion">
-              + Question
-            </button>
-          </div>
-          <p v-if="isLoadingQuestions" class="notice">Chargement des questions…</p>
-          <p v-else-if="questions.length === 0" class="admin-empty">
-            Ce thème ne contient pas encore de question.
-          </p>
-          <div v-else class="admin-question-list">
-            <article v-for="question in questions" :key="question.id" class="admin-question-card">
-              <div class="admin-question-badges">
-                <span>{{ kindLabels[question.kind] }}</span>
-                <span :class="`question-status--${question.status}`">
-                  {{ statusLabels[question.status] }}
-                </span>
-              </div>
-              <strong>{{ question.prompt }}</strong>
-              <p>
-                Difficulté {{ question.difficulty }}/5 · {{ question.xpReward }} XP
-                <template v-if="isChoiceKind(question.kind)">
-                  · {{ question.choices.length }} choix
-                </template>
-                <template v-else-if="isStructuredKind(question.kind)">
-                  · {{ question.items.length }} élément{{ question.items.length > 1 ? "s" : "" }}
-                </template>
+              <p class="eyebrow">
+                {{ selectedTheme.subject.name }} · {{ selectedTheme.schoolLevel.label }}
               </p>
-              <button class="text-button" type="button" @click="editQuestion(question)">
-                Modifier la question
+              <h3 id="questions-title">{{ selectedTheme.title }}</h3>
+              <p v-if="selectedTheme.summary">{{ selectedTheme.summary }}</p>
+              <span v-if="!selectedTheme.isActive" class="status-pill--muted">
+                Masqué aux élèves
+              </span>
+            </div>
+            <div class="admin-theme-detail__actions">
+              <button class="compact-button" type="button" @click="editTheme(selectedTheme)">
+                Modifier le thème
               </button>
-            </article>
+              <button
+                class="compact-button admin-magic-button"
+                type="button"
+                @click="showAiSheet = true"
+              >
+                <span aria-hidden="true">✨</span> Magie
+              </button>
+              <button
+                class="compact-button compact-button--primary admin-add-question"
+                type="button"
+                @click="newQuestion"
+              >
+                + Question
+              </button>
+            </div>
+          </header>
+
+          <div
+            v-if="questions.length > 0"
+            class="admin-filter-chips"
+            role="group"
+            aria-label="Filtrer par statut"
+          >
+            <button
+              type="button"
+              :aria-pressed="statusFilter === 'all'"
+              @click="statusFilter = 'all'"
+            >
+              Toutes <small>{{ questions.length }}</small>
+            </button>
+            <template v-for="(label, status) in statusFilterLabels" :key="status">
+              <button
+                v-if="statusCounts[status] > 0"
+                type="button"
+                :aria-pressed="statusFilter === status"
+                @click="statusFilter = statusFilter === status ? 'all' : status"
+              >
+                <span class="admin-status-dot" :class="`question-status--${status}`"></span>
+                {{ label }} <small>{{ statusCounts[status] }}</small>
+              </button>
+            </template>
           </div>
+
+          <p v-if="isLoadingQuestions" class="notice" aria-live="polite">
+            Chargement des questions…
+          </p>
+          <div v-else-if="questions.length === 0" class="admin-empty admin-empty--large">
+            <span aria-hidden="true">✏️</span>
+            <strong>Aucune question pour l’instant</strong>
+            <p>Ajoute la première question de ce thème, ou laisse Mistral t’en proposer dix.</p>
+            <div class="admin-empty__actions">
+              <button
+                class="compact-button admin-magic-button"
+                type="button"
+                @click="showAiSheet = true"
+              >
+                <span aria-hidden="true">✨</span> Générer 10 questions
+              </button>
+              <button
+                class="compact-button compact-button--primary"
+                type="button"
+                @click="newQuestion"
+              >
+                + Créer une question
+              </button>
+            </div>
+          </div>
+          <ol v-else class="admin-question-list">
+            <li v-for="question in filteredQuestions" :key="question.id">
+              <button
+                class="admin-question-card"
+                type="button"
+                :aria-label="`Modifier la question : ${question.prompt}`"
+                @click="editQuestion(question)"
+              >
+                <span class="admin-question-badges">
+                  <span>{{ kindLabels[question.kind] }}</span>
+                  <span :class="`question-status--${question.status}`">
+                    {{ statusLabels[question.status] }}
+                  </span>
+                </span>
+                <strong>{{ question.prompt }}</strong>
+                <span v-if="answerSummary(question)" class="admin-question-answer">
+                  <span aria-hidden="true">✓</span>
+                  {{ answerSummary(question) }}
+                </span>
+                <span class="admin-question-meta">
+                  <span
+                    class="admin-difficulty"
+                    :aria-label="`Difficulté ${question.difficulty} sur 5`"
+                  >
+                    <span
+                      v-for="level in 5"
+                      :key="level"
+                      :class="{ 'admin-difficulty--on': level <= question.difficulty }"
+                    ></span>
+                  </span>
+                  {{ question.xpReward }} XP
+                  <template v-if="isChoiceKind(question.kind)">
+                    · {{ question.choices.length }} choix
+                  </template>
+                  <template v-else-if="isStructuredKind(question.kind)">
+                    · {{ question.items.length }} élément{{ question.items.length > 1 ? "s" : "" }}
+                  </template>
+                </span>
+                <span class="admin-chevron" aria-hidden="true">›</span>
+              </button>
+            </li>
+          </ol>
         </template>
         <div v-else class="admin-empty admin-empty--large">
           <span aria-hidden="true">🧩</span>
@@ -440,16 +803,48 @@ onMounted(loadWorkspace);
       </section>
     </div>
 
+    <button
+      v-if="selectedTheme && !isLoadingQuestions && questions.length > 0"
+      class="admin-fab"
+      type="button"
+      @click="newQuestion"
+    >
+      <span aria-hidden="true">+</span>
+      Question
+    </button>
+
+    <AdminAiQuestionsSheet
+      v-if="showAiSheet && selectedTheme"
+      :theme="selectedTheme"
+      @close="showAiSheet = false"
+      @added="onAiQuestionsAdded"
+    />
+
     <Teleport to="body">
-      <div v-if="showThemeForm" class="admin-editor-overlay" @click.self="showThemeForm = false">
+      <Transition name="admin-toast">
+        <p v-if="successMessage" class="admin-toast" role="status">
+          <span aria-hidden="true">✓</span>
+          {{ successMessage }}
+        </p>
+      </Transition>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="showThemeForm"
+        class="admin-editor-overlay"
+        @click.self="closeThemeForm"
+        @keydown.esc="closeThemeForm"
+      >
         <form class="admin-editor" @submit.prevent="saveTheme">
         <div class="admin-editor-heading">
           <div>
             <p class="eyebrow">Studio pédagogique</p>
             <h2>{{ editingThemeId ? "Modifier le thème" : "Nouveau thème" }}</h2>
           </div>
-          <button class="icon-button" type="button" aria-label="Fermer" @click="showThemeForm = false">×</button>
+          <button class="icon-button" type="button" aria-label="Fermer" @click="closeThemeForm">×</button>
         </div>
+        <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
         <label class="form-field">
           <span>Titre</span>
           <input v-model="themeForm.title" required minlength="3" maxlength="120" placeholder="Les fractions" />
@@ -487,7 +882,7 @@ onMounted(loadWorkspace);
           </label>
         </div>
         <div class="admin-form-actions">
-          <button class="secondary-button" type="button" @click="showThemeForm = false">Annuler</button>
+          <button class="secondary-button" type="button" @click="closeThemeForm">Annuler</button>
           <button class="primary-button admin-primary-button" type="submit" :disabled="isSaving">
             {{ isSaving ? "Enregistrement…" : "Enregistrer le thème" }}
           </button>
@@ -497,29 +892,34 @@ onMounted(loadWorkspace);
     </Teleport>
 
     <Teleport to="body">
-      <div v-if="showQuestionForm" class="admin-editor-overlay" @click.self="showQuestionForm = false">
+      <div
+        v-if="showQuestionForm"
+        class="admin-editor-overlay"
+        @click.self="closeQuestionForm"
+        @keydown.esc="closeQuestionForm"
+      >
         <form class="admin-editor admin-editor--wide" @submit.prevent="saveQuestion">
         <div class="admin-editor-heading">
           <div>
             <p class="eyebrow">{{ selectedTheme?.title }}</p>
             <h2>{{ editingQuestionId ? "Modifier la question" : "Nouvelle question" }}</h2>
           </div>
-          <button class="icon-button" type="button" aria-label="Fermer" @click="showQuestionForm = false">×</button>
+          <button class="icon-button" type="button" aria-label="Fermer" @click="closeQuestionForm">×</button>
         </div>
+        <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
         <fieldset class="question-kind-picker">
           <legend>Type d’exercice</legend>
-          <div class="question-kind-picker__options">
-            <label v-for="([value, label]) in questionKindOptions" :key="value">
-              <input
-                v-model="questionForm.kind"
-                class="sr-only"
-                type="radio"
-                name="question-kind"
-                :value="value"
-                @change="changeQuestionKind"
-              />
-              <span>{{ label }}</span>
-            </label>
+          <div class="question-kind-picker__options" role="radiogroup" aria-label="Type d’exercice">
+            <button
+              v-for="([value, label]) in questionKindOptions"
+              :key="value"
+              type="button"
+              role="radio"
+              :aria-checked="questionForm.kind === value"
+              @click="selectQuestionKind(value)"
+            >
+              {{ label }}
+            </button>
           </div>
         </fieldset>
         <label class="form-field">
@@ -745,28 +1145,52 @@ onMounted(loadWorkspace);
           <span>Explication après la réponse</span>
           <textarea v-model="questionForm.explanation" maxlength="1000" rows="3" placeholder="Pourquoi cette réponse est correcte…"></textarea>
         </label>
-        <div class="admin-form-grid admin-form-grid--three">
-          <label class="form-field">
-            <span>Difficulté</span>
-            <select v-model.number="questionForm.difficulty">
-              <option v-for="value in 5" :key="value" :value="value">{{ value }}/5</option>
-            </select>
-          </label>
-          <label class="form-field">
+        <div class="admin-question-settings">
+          <fieldset class="admin-segmented-field">
+            <legend>Difficulté</legend>
+            <div class="admin-segmented" role="radiogroup" aria-label="Difficulté">
+              <button
+                v-for="value in 5"
+                :key="value"
+                type="button"
+                role="radio"
+                :aria-checked="questionForm.difficulty === value"
+                @click="questionForm.difficulty = value"
+              >
+                {{ value }}
+              </button>
+            </div>
+          </fieldset>
+          <label class="form-field admin-xp-field">
             <span>Récompense XP</span>
-            <input v-model.number="questionForm.xpReward" type="number" min="1" max="100" required />
+            <input
+              v-model.number="questionForm.xpReward"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="100"
+              required
+            />
           </label>
-          <label class="form-field">
-            <span>Statut</span>
-            <select v-model="questionForm.status">
-              <option value="draft">Brouillon</option>
-              <option value="published">Publiée</option>
-              <option value="archived">Archivée</option>
-            </select>
-          </label>
+          <fieldset class="admin-segmented-field admin-status-field">
+            <legend>Statut</legend>
+            <div class="admin-segmented" role="radiogroup" aria-label="Statut">
+              <button
+                v-for="([value, label]) in statusOptions"
+                :key="value"
+                type="button"
+                role="radio"
+                :class="`admin-segmented--${value}`"
+                :aria-checked="questionForm.status === value"
+                @click="questionForm.status = value"
+              >
+                {{ label }}
+              </button>
+            </div>
+          </fieldset>
         </div>
         <div class="admin-form-actions">
-          <button class="secondary-button" type="button" @click="showQuestionForm = false">Annuler</button>
+          <button class="secondary-button" type="button" @click="closeQuestionForm">Annuler</button>
           <button class="primary-button admin-primary-button" type="submit" :disabled="isSaving">
             {{ isSaving ? "Enregistrement…" : "Enregistrer la question" }}
           </button>

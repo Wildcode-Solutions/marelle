@@ -10,7 +10,7 @@ type QuestionKind =
   | "matching";
 type QuestionStatus = "draft" | "published" | "archived";
 
-interface ThemeRow {
+export interface ThemeRow {
   id: string;
   subject_id: string;
   subject_name: string;
@@ -61,7 +61,7 @@ interface QuestionItemInput {
   prompt: string;
 }
 
-interface QuestionInput {
+export interface QuestionInput {
   choices: ChoiceInput[];
   difficulty: number;
   expectedAnswer: string | null;
@@ -206,7 +206,7 @@ async function uniqueThemeSlug(
   return existing ? `${base}-${crypto.randomUUID().slice(0, 8)}` : base;
 }
 
-async function themeById(env: Env, themeId: string): Promise<ThemeRow | null> {
+export async function themeById(env: Env, themeId: string): Promise<ThemeRow | null> {
   return env.DB.prepare(
     `SELECT
       c.id,
@@ -392,7 +392,7 @@ export async function updateAdminTheme(
   return json(request, { theme: toTheme(updated) });
 }
 
-function questionInput(body: Record<string, unknown>): QuestionInput {
+export function questionInput(body: Record<string, unknown>): QuestionInput {
   const themeId = requiredString(body, "themeId");
   const prompt = requiredString(body, "prompt");
   const explanation = optionalString(body, "explanation");

@@ -13,7 +13,7 @@ export default defineConfig(async () => {
           configPath: "./wrangler.jsonc",
         },
         miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations },
+          bindings: { TEST_MIGRATIONS: migrations, MISTRAL_API_KEY: "test-mistral-key" },
         },
       }),
     ],

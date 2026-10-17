@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 import AdminContentPanel from "@/components/admin/AdminContentPanel.vue";
 import AdminDailyChallengesPanel from "@/components/admin/AdminDailyChallengesPanel.vue";
@@ -12,7 +13,58 @@ import type { AdminOverview } from "@/types/domain";
 
 type AdminTab = "overview" | "leagues" | "users" | "subjects" | "content" | "dailyChallenges";
 
-const activeTab = ref<AdminTab>("overview");
+interface AdminTabDefinition {
+  id: AdminTab;
+  icon: string;
+  label: string;
+  count?: (overview: AdminOverview) => string;
+  countLabel?: (overview: AdminOverview) => string;
+}
+
+const tabs: AdminTabDefinition[] = [
+  { id: "overview", icon: "📊", label: "Vue d’ensemble" },
+  {
+    id: "dailyChallenges",
+    icon: "▦",
+    label: "Marelles du jour",
+    count: (data) => String(data.scheduledDailyChallenges),
+    countLabel: (data) => `${data.scheduledDailyChallenges} Marelles planifiées`,
+  },
+  {
+    id: "content",
+    icon: "🧩",
+    label: "Contenu",
+    count: (data) => `${data.content.themes} / ${data.content.questions}`,
+    countLabel: (data) => `${data.content.themes} thèmes et ${data.content.questions} questions`,
+  },
+  {
+    id: "users",
+    icon: "👥",
+    label: "Comptes",
+    count: (data) => String(data.users.total),
+    countLabel: (data) => `${data.users.total} comptes`,
+  },
+  {
+    id: "subjects",
+    icon: "📚",
+    label: "Matières",
+    count: (data) => String(data.activeSubjects),
+    countLabel: (data) => `${data.activeSubjects} matières actives`,
+  },
+  { id: "leagues", icon: "🏆", label: "Ligues" },
+];
+
+function isAdminTab(value: unknown): value is AdminTab {
+  return tabs.some((tab) => tab.id === value);
+}
+
+const route = useRoute();
+const router = useRouter();
+const tabBar = ref<HTMLElement | null>(null);
+const contentStart = ref<HTMLElement | null>(null);
+const activeTab = computed<AdminTab>(() =>
+  isAdminTab(route.query.tab) ? route.query.tab : "overview",
+);
 const overview = ref<AdminOverview | null>(null);
 const isLoading = ref(true);
 const errorMessage = ref("");
@@ -30,11 +82,34 @@ async function loadOverview(): Promise<void> {
   }
 }
 
-onMounted(loadOverview);
+onMounted(() => {
+  void loadOverview();
+  scrollActiveTabIntoView("auto");
+});
 
-async function openOverview(): Promise<void> {
-  activeTab.value = "overview";
-  await loadOverview();
+function scrollActiveTabIntoView(behavior: ScrollBehavior): void {
+  void nextTick(() => {
+    tabBar.value
+      ?.querySelector(".admin-tabs__button--active")
+      ?.scrollIntoView({ behavior, block: "nearest", inline: "center" });
+  });
+}
+
+watch(activeTab, () => scrollActiveTabIntoView("smooth"));
+
+async function openTab(tab: AdminTab): Promise<void> {
+  if (tab === "overview") void loadOverview();
+  if (tab === activeTab.value) return;
+  await router.replace({ query: { tab: tab === "overview" ? undefined : tab } });
+
+  // La barre d’onglets reste collée en haut : on ramène le début de la nouvelle section
+  // juste sous elle plutôt que de laisser l’utilisateur au milieu de l’ancienne.
+  if (!tabBar.value || !contentStart.value) return;
+  const barBottom = tabBar.value.getBoundingClientRect().bottom;
+  const contentTop = contentStart.value.getBoundingClientRect().top;
+  if (contentTop < barBottom) {
+    window.scrollTo({ top: window.scrollY + contentTop - barBottom - 8 });
+  }
 }
 
 function formatDateTime(value: string | null): string {
@@ -54,84 +129,27 @@ function formatDateTime(value: string | null): string {
       description="Gère les comptes, les matières et le contenu pédagogique de Marelle."
     />
 
-    <nav class="admin-tabs" aria-label="Sections d’administration">
+    <nav ref="tabBar" class="admin-tabs" aria-label="Sections d’administration">
       <button
+        v-for="tab in tabs"
+        :key="tab.id"
         type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === 'leagues' }"
-        @click="activeTab = 'leagues'"
+        :class="{ 'admin-tabs__button--active': activeTab === tab.id }"
+        :aria-current="activeTab === tab.id ? 'page' : undefined"
+        @click="openTab(tab.id)"
       >
-        <span aria-hidden="true">🏆</span>
-        Ligues
-      </button>
-      <button
-        type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === 'dailyChallenges' }"
-        @click="activeTab = 'dailyChallenges'"
-      >
-        <span aria-hidden="true">▦</span>
-        Marelles du jour
+        <span aria-hidden="true">{{ tab.icon }}</span>
+        {{ tab.label }}
         <span
-          v-if="overview"
+          v-if="overview && tab.count"
           class="admin-tabs__count"
-          :aria-label="`${overview.scheduledDailyChallenges} Marelles planifiées`"
+          :aria-label="tab.countLabel?.(overview)"
         >
-          {{ overview.scheduledDailyChallenges }}
-        </span>
-      </button>
-      <button
-        type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === 'overview' }"
-        @click="openOverview"
-      >
-        <span aria-hidden="true">📊</span>
-        Vue d’ensemble
-      </button>
-      <button
-        type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === 'users' }"
-        @click="activeTab = 'users'"
-      >
-        <span aria-hidden="true">👥</span>
-        Comptes
-        <span
-          v-if="overview"
-          class="admin-tabs__count"
-          :aria-label="`${overview.users.total} comptes`"
-        >
-          {{ overview.users.total }}
-        </span>
-      </button>
-      <button
-        type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === 'subjects' }"
-        @click="activeTab = 'subjects'"
-      >
-        <span aria-hidden="true">📚</span>
-        Matières
-        <span
-          v-if="overview"
-          class="admin-tabs__count"
-          :aria-label="`${overview.activeSubjects} matières actives`"
-        >
-          {{ overview.activeSubjects }}
-        </span>
-      </button>
-      <button
-        type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === 'content' }"
-        @click="activeTab = 'content'"
-      >
-        <span aria-hidden="true">🧩</span>
-        Contenu
-        <span
-          v-if="overview"
-          class="admin-tabs__count"
-          :aria-label="`${overview.content.themes} thèmes et ${overview.content.questions} questions`"
-        >
-          {{ overview.content.themes }} / {{ overview.content.questions }}
+          {{ tab.count(overview) }}
         </span>
       </button>
     </nav>
+    <div ref="contentStart" aria-hidden="true"></div>
 
     <section v-if="activeTab === 'overview'">
       <p v-if="isLoading" class="notice" aria-live="polite">Chargement des indicateurs…</p>

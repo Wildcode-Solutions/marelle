@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const testEmail = `eleve-${crypto.randomUUID()}@marelle.test`;
 const testPassword = "Une-Marelle-2026!";
@@ -1275,6 +1275,117 @@ describe("Marelle Worker API", () => {
         }),
       ],
     });
+  });
+
+  it("generates draft questions with Mistral and drops invalid or duplicate proposals", async () => {
+    const registerResponse = await request("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({
+        displayName: "Merlin",
+        email: `magie-${crypto.randomUUID()}@marelle.test`,
+        password: testPassword,
+      }),
+    });
+    const cookie = cookieFrom(registerResponse);
+    const registerBody = await registerResponse.json<{ user: { id: string } }>();
+
+    const forbiddenResponse = await request("/api/admin/themes/math-6e-numbers/generate-questions", {
+      method: "POST",
+      headers: { Cookie: cookie },
+    });
+    expect(forbiddenResponse.status).toBe(403);
+
+    await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?1")
+      .bind(registerBody.user.id)
+      .run();
+
+    const proposals = [
+      {
+        kind: "multiple_choice",
+        prompt: "Quel est le chiffre des centièmes dans 3,482 ?",
+        choices: [
+          { label: "4", isCorrect: false },
+          { label: "8", isCorrect: true },
+          { label: "2", isCorrect: false },
+        ],
+        explanation: "Le deuxième chiffre après la virgule est celui des centièmes.",
+        difficulty: 2,
+      },
+      {
+        kind: "true_false",
+        prompt: "Le nombre 4,5 est plus grand que 4,15.",
+        answer: true,
+        explanation: "5 dixièmes est plus grand que 1 dixième.",
+        difficulty: 9,
+      },
+      {
+        kind: "fill_in_blank",
+        prompt: "Dans 12,7 le chiffre {{2}} est celui des dixièmes.",
+        items: [{ answer: "7" }],
+        difficulty: 1,
+      },
+      {
+        kind: "multiple_choice",
+        prompt: "Quel est le chiffre des dixièmes dans 42,75 ?",
+        choices: [
+          { label: "7", isCorrect: true },
+          { label: "5", isCorrect: false },
+        ],
+        difficulty: 1,
+      },
+    ];
+    // La réponse est créée pendant l’appel : un Worker ne peut pas lire un corps créé hors de sa requête.
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () =>
+      Response.json({
+        choices: [{ message: { content: JSON.stringify({ questions: proposals }) } }],
+      }),
+    );
+
+    try {
+      const response = await request("/api/admin/themes/math-6e-numbers/generate-questions", {
+        method: "POST",
+        headers: { Cookie: cookie },
+      });
+      expect(response.status).toBe(200);
+      const body = await response.json<{
+        questions: Array<{
+          kind: string;
+          status: string;
+          difficulty: number;
+          xpReward: number;
+          choices: Array<{ label: string; isCorrect: boolean }>;
+        }>;
+        rejectedCount: number;
+      }>();
+
+      expect(body.rejectedCount).toBe(2);
+      expect(body.questions.map((question) => question.kind)).toEqual([
+        "multiple_choice",
+        "true_false",
+      ]);
+      expect(body.questions.every((question) => question.status === "draft")).toBe(true);
+      expect(body.questions[1]).toMatchObject({
+        difficulty: 5,
+        xpReward: 30,
+        choices: [
+          { label: "Vrai", isCorrect: true },
+          { label: "Faux", isCorrect: false },
+        ],
+      });
+
+      const [url, init] = fetchSpy.mock.calls[0]!;
+      expect(String(url)).toBe("https://api.mistral.ai/v1/chat/completions");
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-mistral-key");
+      expect(String(init?.body)).toContain("Quel est le chiffre des dixièmes dans 42,75 ?");
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    const missingThemeResponse = await request("/api/admin/themes/inconnu/generate-questions", {
+      method: "POST",
+      headers: { Cookie: cookie },
+    });
+    expect(missingThemeResponse.status).toBe(404);
   });
 
   it("rejects unknown cross-origin requests", async () => {

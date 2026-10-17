@@ -280,6 +280,13 @@ export interface AdminQuestionInput {
   items: AdminQuestionItem[];
 }
 
+export type AdminGeneratedQuestion = Omit<AdminQuestionInput, "themeId">;
+
+export interface AdminGeneratedQuestionsResponse {
+  questions: AdminGeneratedQuestion[];
+  rejectedCount: number;
+}
+
 export type DailyChallengeStoredStatus = "draft" | "published";
 export type DailyChallengeEffectiveStatus = "draft" | "scheduled" | "active" | "finished";
 

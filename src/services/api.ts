@@ -3,6 +3,7 @@ import type {
   AdminDailyChallenge,
   AdminDailyChallengeInput,
   AdminDailyQuestion,
+  AdminGeneratedQuestionsResponse,
   AdminLeagueStats,
   AdminOverview,
   AdminQuestion,
@@ -129,6 +130,10 @@ export const api = {
     questions: (themeId: string) =>
       requestJson<{ questions: AdminQuestion[] }>(
         `/api/admin/questions?themeId=${encodeURIComponent(themeId)}`,
+      ),
+    generateQuestions: (themeId: string) =>
+      postJson<AdminGeneratedQuestionsResponse>(
+        `/api/admin/themes/${encodeURIComponent(themeId)}/generate-questions`,
       ),
     createQuestion: (input: AdminQuestionInput) =>
       postJson<{ question: AdminQuestion }>("/api/admin/questions", input),

@@ -91,6 +91,25 @@ XP, les groupes, la répartition et les résultats historiques. L’onglet **Con
 pédagogique : création et édition des thèmes, QCM de 2 à 6 réponses, exercices vrai/faux et réponses
 libres. Une question peut rester en brouillon, être publiée ou être archivée.
 
+## Génération de questions par IA (Mistral)
+
+Dans l’onglet **Contenu** de l’administration, le bouton **✨ Magie** d’un thème demande à Mistral
+10 questions variées sur ce thème. L’administrateur choisit celles à garder ; elles sont ajoutées en
+brouillon et passent par la même validation que les questions saisies à la main.
+
+La clé API reste côté Worker et n’est jamais envoyée au navigateur.
+
+```bash
+# Développement local : renseigner la clé dans .dev.vars (ignoré par git, contrairement à .env)
+MISTRAL_API_KEY=...
+
+# Production
+npx wrangler secret put MISTRAL_API_KEY
+```
+
+Le modèle utilisé par défaut est `mistral-large-latest`. Il peut être changé avec la variable
+facultative `MISTRAL_MODEL` (par exemple `mistral-small-latest`, plus rapide et moins cher).
+
 ## Déployer sur Cloudflare
 
 Le chemin le plus simple déploie le front, le Worker et le binding D1 ensemble :
@@ -145,6 +164,7 @@ rafraîchissement. Aucun proxy vers un port Node n’est nécessaire.
 | `GET` | `/api/admin/catalog` | Liste les matières et niveaux disponibles |
 | `GET`, `POST` | `/api/admin/themes` | Liste ou crée les thèmes pédagogiques |
 | `PATCH` | `/api/admin/themes/:id` | Modifie un thème |
+| `POST` | `/api/admin/themes/:id/generate-questions` | Propose 10 questions générées par Mistral (non enregistrées) |
 | `GET`, `POST` | `/api/admin/questions` | Liste ou crée les questions d’un thème |
 | `PATCH` | `/api/admin/questions/:id` | Modifie une question et ses réponses |
 | `GET` | `/api/subjects?level=6e` | Liste les matières d’un niveau |
