@@ -132,7 +132,30 @@ function toQuestion(candidate: unknown, themeId: string): GeneratedQuestion | nu
   }
 }
 
+/**
+ * Mistral Large 4 raisonne toujours, avec un effort « high » par défaut trop lent pour ce besoin.
+ * Les autres modèles refusent la valeur « low » (erreur 400) : on ne leur envoie rien.
+ */
+function reasoningOptions(model: string): { reasoning_effort?: "low" } {
+  return /^mistral-large-(latest|4)/.test(model) ? { reasoning_effort: "low" } : {};
+}
+
+/**
+ * Le contenu est une chaîne, ou une liste de blocs quand le modèle raisonne : seuls les blocs
+ * « text » portent la réponse, les blocs « thinking » sont ignorés.
+ */
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((chunk) =>
+      isRecord(chunk) && chunk.type === "text" && typeof chunk.text === "string" ? chunk.text : "",
+    )
+    .join("");
+}
+
 async function callMistral(env: Env, theme: ThemeRow, existingPrompts: string[]): Promise<unknown[]> {
+  const model = env.MISTRAL_MODEL || DEFAULT_MODEL;
   let response: Response;
   try {
     response = await fetch(MISTRAL_ENDPOINT, {
@@ -143,7 +166,8 @@ async function callMistral(env: Env, theme: ThemeRow, existingPrompts: string[])
         Accept: "application/json",
       },
       body: JSON.stringify({
-        model: env.MISTRAL_MODEL || DEFAULT_MODEL,
+        model,
+        ...reasoningOptions(model),
         temperature: 0.7,
         response_format: { type: "json_object" },
         messages: [
@@ -172,10 +196,12 @@ async function callMistral(env: Env, theme: ThemeRow, existingPrompts: string[])
   }
 
   const completion: unknown = await response.json();
-  const content = isRecord(completion) && Array.isArray(completion.choices)
-    ? (completion.choices[0] as { message?: { content?: unknown } } | undefined)?.message?.content
-    : undefined;
-  if (typeof content !== "string") {
+  const content = messageText(
+    isRecord(completion) && Array.isArray(completion.choices)
+      ? (completion.choices[0] as { message?: { content?: unknown } } | undefined)?.message?.content
+      : undefined,
+  );
+  if (!content) {
     throw new HttpError(502, "La réponse de Mistral est vide ou inattendue.");
   }
 

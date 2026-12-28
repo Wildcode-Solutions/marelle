@@ -1337,7 +1337,16 @@ describe("Marelle Worker API", () => {
     // La réponse est créée pendant l’appel : un Worker ne peut pas lire un corps créé hors de sa requête.
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () =>
       Response.json({
-        choices: [{ message: { content: JSON.stringify({ questions: proposals }) } }],
+        choices: [
+          {
+            message: {
+              content: [
+                { type: "thinking", thinking: [{ type: "text", text: "Je réfléchis au thème." }] },
+                { type: "text", text: JSON.stringify({ questions: proposals }) },
+              ],
+            },
+          },
+        ],
       }),
     );
 
@@ -1377,6 +1386,24 @@ describe("Marelle Worker API", () => {
       expect(String(url)).toBe("https://api.mistral.ai/v1/chat/completions");
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-mistral-key");
       expect(String(init?.body)).toContain("Quel est le chiffre des dixièmes dans 42,75 ?");
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        model: "mistral-large-latest",
+        reasoning_effort: "low",
+      });
+
+      // Les modèles qui ne raisonnent pas renvoient une simple chaîne.
+      fetchSpy.mockImplementationOnce(async () =>
+        Response.json({
+          choices: [{ message: { content: JSON.stringify({ questions: proposals }) } }],
+        }),
+      );
+      const plainResponse = await request("/api/admin/themes/math-6e-numbers/generate-questions", {
+        method: "POST",
+        headers: { Cookie: cookie },
+      });
+      expect(plainResponse.status).toBe(200);
+      const plainBody = await plainResponse.json<{ questions: unknown[] }>();
+      expect(plainBody.questions).toHaveLength(2);
     } finally {
       fetchSpy.mockRestore();
     }
