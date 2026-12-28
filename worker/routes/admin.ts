@@ -70,7 +70,9 @@ export async function adminOverview(request: Request, env: Env): Promise<Respons
     env.DB.prepare("SELECT COUNT(*) AS count FROM auth_sessions WHERE expires_at > unixepoch()"),
     env.DB.prepare("SELECT COUNT(*) AS count FROM subjects WHERE is_active = 1"),
     env.DB.prepare("SELECT COUNT(*) AS count FROM chapters"),
-    env.DB.prepare("SELECT COUNT(*) AS count FROM questions"),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM questions WHERE COALESCE(response_kind, kind) <> 'short_answer'",
+    ),
     env.DB.prepare(
       `SELECT
         (SELECT COUNT(*) FROM answer_choices) +
@@ -100,6 +102,11 @@ export async function adminOverview(request: Request, env: Env): Promise<Respons
        FROM daily_challenges
        WHERE status = 'published' AND publication_date > ?1`,
     ).bind(currentAppDate()),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS count
+       FROM questions
+       WHERE status = 'draft' AND COALESCE(response_kind, kind) <> 'short_answer'`,
+    ),
   ]);
 
   const connectionMetrics = connectionMetricsFrom(results[7]);
@@ -152,6 +159,7 @@ export async function adminOverview(request: Request, env: Env): Promise<Respons
     content: {
       themes: countFrom(results[4], "themes"),
       questions: countFrom(results[5], "questions"),
+      drafts: countFrom(results[9], "draft questions"),
       answers: countFrom(results[6], "answers"),
     },
   });

@@ -70,7 +70,8 @@ export interface ProgressionDay {
 
 export interface ProgressionMistake {
   attempts: number;
-  chapterTitle: string;
+  /** Thème de la question : transmis aux administrateurs uniquement. */
+  chapterTitle: string | null;
   correctAnswer: string;
   correctAnswers: number;
   explanation: string;
@@ -131,6 +132,7 @@ export interface AdminOverview {
   content: {
     themes: number;
     questions: number;
+    drafts: number;
     answers: number;
   };
 }
@@ -224,11 +226,12 @@ export interface AdminThemesResponse {
 export type QuestionKind =
   | "multiple_choice"
   | "true_false"
-  | "short_answer"
   | "numeric"
   | "fill_in_blank"
   | "ordering"
   | "matching";
+/** Les questions libres sont retirées, mais une Marelle déjà programmée peut encore en contenir. */
+export type StoredQuestionKind = QuestionKind | "short_answer";
 export type QuestionStatus = "draft" | "published" | "archived";
 
 export interface AdminAnswerChoice {
@@ -250,6 +253,9 @@ export interface AdminQuestion {
   id: string;
   themeId: string;
   themeTitle: string;
+  subject: Pick<AdminSubject, "name" | "icon">;
+  schoolLevelLabel: string;
+  distractors: string[];
   kind: QuestionKind;
   prompt: string;
   explanation: string;
@@ -266,6 +272,8 @@ export interface AdminQuestion {
 
 export interface AdminQuestionInput {
   themeId: string;
+  /** Mots pièges proposés avec les réponses d’un texte à trous. */
+  distractors: string[];
   kind: QuestionKind;
   prompt: string;
   explanation: string;
@@ -290,10 +298,15 @@ export interface AdminGeneratedQuestionsResponse {
 export type DailyChallengeStoredStatus = "draft" | "published";
 export type DailyChallengeEffectiveStatus = "draft" | "scheduled" | "active" | "finished";
 
+export interface AdminDraftsResponse {
+  questions: AdminQuestion[];
+  total: number;
+}
+
 export interface AdminDailyChallengeQuestion {
   id: string;
   prompt: string;
-  kind: QuestionKind;
+  kind: StoredQuestionKind;
   difficulty: number;
   position: number;
   theme: { id: string; title: string };
@@ -337,7 +350,7 @@ export interface DailyChallengeChoice {
 
 export interface DailyChallengeQuestion {
   id: string;
-  kind: QuestionKind;
+  kind: StoredQuestionKind;
   prompt: string;
   difficulty: number;
   position: number;
@@ -347,6 +360,10 @@ export interface DailyChallengeQuestion {
   orderingItems: Array<{ id: string; label: string }>;
   matchingPrompts: Array<{ position: number; label: string }>;
   matchingOptions: Array<{ id: string; label: string }>;
+  /** Thème de la question : transmis aux administrateurs uniquement. */
+  themeTitle: string | null;
+  /** Mots à placer dans un texte à trous ; vide si l’élève écrit ses réponses. */
+  wordBank: string[];
 }
 
 export interface DailyChallengeParticipation {
@@ -385,6 +402,11 @@ export interface DailyChallengeAnswerInput {
   matches: Array<{ promptPosition: number; answerItemId: string }> | null;
   responseTimeMs: number;
 }
+
+export type QuestionSubmission = Omit<
+  DailyChallengeAnswerInput,
+  "attemptId" | "questionId" | "responseTimeMs"
+>;
 
 export interface DailyChallengeAnswerResponse {
   feedback: {

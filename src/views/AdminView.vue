@@ -5,53 +5,31 @@ import { useRoute, useRouter } from "vue-router";
 import AdminContentPanel from "@/components/admin/AdminContentPanel.vue";
 import AdminDailyChallengesPanel from "@/components/admin/AdminDailyChallengesPanel.vue";
 import AdminLeaguesPanel from "@/components/admin/AdminLeaguesPanel.vue";
+import AdminReviewPanel from "@/components/admin/AdminReviewPanel.vue";
 import AdminSubjectsPanel from "@/components/admin/AdminSubjectsPanel.vue";
 import AdminUsersPanel from "@/components/admin/AdminUsersPanel.vue";
-import ViewHeader from "@/components/ViewHeader.vue";
+import AppIcon, { type IconName } from "@/components/AppIcon.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { api } from "@/services/api";
 import type { AdminOverview } from "@/types/domain";
 
-type AdminTab = "overview" | "leagues" | "users" | "subjects" | "content" | "dailyChallenges";
+type AdminTab =
+  | "overview"
+  | "review"
+  | "dailyChallenges"
+  | "content"
+  | "users"
+  | "subjects"
+  | "leagues";
 
-interface AdminTabDefinition {
-  id: AdminTab;
-  icon: string;
-  label: string;
-  count?: (overview: AdminOverview) => string;
-  countLabel?: (overview: AdminOverview) => string;
-}
-
-const tabs: AdminTabDefinition[] = [
-  { id: "overview", icon: "📊", label: "Vue d’ensemble" },
-  {
-    id: "dailyChallenges",
-    icon: "▦",
-    label: "Marelles du jour",
-    count: (data) => String(data.scheduledDailyChallenges),
-    countLabel: (data) => `${data.scheduledDailyChallenges} Marelles planifiées`,
-  },
-  {
-    id: "content",
-    icon: "🧩",
-    label: "Contenu",
-    count: (data) => `${data.content.themes} / ${data.content.questions}`,
-    countLabel: (data) => `${data.content.themes} thèmes et ${data.content.questions} questions`,
-  },
-  {
-    id: "users",
-    icon: "👥",
-    label: "Comptes",
-    count: (data) => String(data.users.total),
-    countLabel: (data) => `${data.users.total} comptes`,
-  },
-  {
-    id: "subjects",
-    icon: "📚",
-    label: "Matières",
-    count: (data) => String(data.activeSubjects),
-    countLabel: (data) => `${data.activeSubjects} matières actives`,
-  },
-  { id: "leagues", icon: "🏆", label: "Ligues" },
+const tabs: Array<{ id: AdminTab; icon: IconName; label: string }> = [
+  { id: "overview", icon: "home", label: "Vue d’ensemble" },
+  { id: "review", icon: "check", label: "À valider" },
+  { id: "dailyChallenges", icon: "marelle", label: "Marelles" },
+  { id: "content", icon: "book", label: "Questions" },
+  { id: "users", icon: "user", label: "Comptes" },
+  { id: "subjects", icon: "star", label: "Matières" },
+  { id: "leagues", icon: "trophy", label: "Ligues" },
 ];
 
 function isAdminTab(value: unknown): value is AdminTab {
@@ -61,7 +39,6 @@ function isAdminTab(value: unknown): value is AdminTab {
 const route = useRoute();
 const router = useRouter();
 const tabBar = ref<HTMLElement | null>(null);
-const contentStart = ref<HTMLElement | null>(null);
 const activeTab = computed<AdminTab>(() =>
   isAdminTab(route.query.tab) ? route.query.tab : "overview",
 );
@@ -70,7 +47,6 @@ const isLoading = ref(true);
 const errorMessage = ref("");
 
 async function loadOverview(): Promise<void> {
-  isLoading.value = true;
   errorMessage.value = "";
 
   try {
@@ -79,6 +55,8 @@ async function loadOverview(): Promise<void> {
     errorMessage.value = "Impossible de charger les données d’administration.";
   } finally {
     isLoading.value = false;
+    // Le compteur de brouillons élargit la barre d’onglets : on recentre l’onglet actif.
+    scrollActiveTabIntoView("auto");
   }
 }
 
@@ -90,7 +68,7 @@ onMounted(() => {
 function scrollActiveTabIntoView(behavior: ScrollBehavior): void {
   void nextTick(() => {
     tabBar.value
-      ?.querySelector(".admin-tabs__button--active")
+      ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView({ behavior, block: "nearest", inline: "center" });
   });
 }
@@ -102,18 +80,13 @@ async function openTab(tab: AdminTab): Promise<void> {
   if (tab === activeTab.value) return;
   await router.replace({ query: { tab: tab === "overview" ? undefined : tab } });
 
-  // La barre d’onglets reste collée en haut : on ramène le début de la nouvelle section
-  // juste sous elle plutôt que de laisser l’utilisateur au milieu de l’ancienne.
-  if (!tabBar.value || !contentStart.value) return;
-  const barBottom = tabBar.value.getBoundingClientRect().bottom;
-  const contentTop = contentStart.value.getBoundingClientRect().top;
-  if (contentTop < barBottom) {
-    window.scrollTo({ top: window.scrollY + contentTop - barBottom - 8 });
-  }
+  // La barre d’onglets reste collée en haut : on ramène la nouvelle section juste sous elle.
+  const offset = (tabBar.value?.offsetTop ?? 0) - window.scrollY;
+  if (offset < 0) window.scrollTo({ top: tabBar.value?.offsetTop });
 }
 
 function formatDateTime(value: string | null): string {
-  if (!value) return "Aucune connexion enregistrée";
+  if (!value) return "aucune";
   return new Date(value).toLocaleString("fr-FR", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -122,169 +95,105 @@ function formatDateTime(value: string | null): string {
 </script>
 
 <template>
-  <div class="page inner-page admin-page">
-    <ViewHeader
-      eyebrow="Administration"
-      title="Espace administrateur"
-      description="Gère les comptes, les matières et le contenu pédagogique de Marelle."
-    />
+  <div class="page page--wide">
+    <PageHeader title="Administration" />
 
     <nav ref="tabBar" class="admin-tabs" aria-label="Sections d’administration">
       <button
         v-for="tab in tabs"
         :key="tab.id"
         type="button"
-        :class="{ 'admin-tabs__button--active': activeTab === tab.id }"
         :aria-current="activeTab === tab.id ? 'page' : undefined"
         @click="openTab(tab.id)"
       >
-        <span aria-hidden="true">{{ tab.icon }}</span>
+        <AppIcon :name="tab.icon" :size="18" />
         {{ tab.label }}
-        <span
-          v-if="overview && tab.count"
-          class="admin-tabs__count"
-          :aria-label="tab.countLabel?.(overview)"
-        >
-          {{ tab.count(overview) }}
+        <span v-if="tab.id === 'review' && overview?.content.drafts" class="admin-tabs__count">
+          {{ overview.content.drafts }}<span class="sr-only"> brouillons</span>
         </span>
       </button>
     </nav>
-    <div ref="contentStart" aria-hidden="true"></div>
 
-    <section v-if="activeTab === 'overview'">
-      <p v-if="isLoading" class="notice" aria-live="polite">Chargement des indicateurs…</p>
+    <section v-if="activeTab === 'overview'" class="stack">
+      <template v-if="isLoading">
+        <span class="skeleton" style="height: 120px"></span>
+        <span class="skeleton" style="height: 260px"></span>
+        <span class="sr-only" aria-live="polite">Chargement des indicateurs</span>
+      </template>
 
       <div v-else-if="errorMessage" class="notice notice--error" role="alert">
-        <p>{{ errorMessage }}</p>
-        <button class="secondary-button" type="button" @click="loadOverview">Réessayer</button>
+        <span>{{ errorMessage }}</span>
+        <button class="link-btn notice__action" type="button" @click="loadOverview">Réessayer</button>
       </div>
 
       <template v-else-if="overview">
-        <section class="admin-stats" aria-label="Indicateurs d’administration">
-          <article class="admin-stat-card">
-            <span aria-hidden="true">👥</span>
-            <strong>{{ overview.users.total }}</strong>
-            <p>comptes au total</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">🛡️</span>
-            <strong>{{ overview.users.admins }}</strong>
-            <p>administrateurs</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">🔑</span>
-            <strong>{{ overview.activeSessions }}</strong>
-            <p>sessions actives</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">↪️</span>
-            <strong>{{ overview.connections.last24Hours }}</strong>
-            <p>connexions sur 24 h</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">📅</span>
-            <strong>{{ overview.connections.activeUsersLast7Days }}</strong>
-            <p>utilisateurs connectés sur 7 jours</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">📚</span>
-            <strong>{{ overview.activeSubjects }}</strong>
-            <p>matières actives</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">❓</span>
-            <strong>{{ overview.content.questions }}</strong>
-            <p>questions créées</p>
-          </article>
-          <article class="admin-stat-card">
-            <span aria-hidden="true">💬</span>
-            <strong>{{ overview.content.answers }}</strong>
-            <p>réponses créées</p>
-          </article>
-        </section>
+        <div class="split split--even">
+          <button class="card todo" type="button" @click="openTab('review')">
+            <strong>{{ overview.content.drafts }}</strong>
+            <span>
+              <b>{{ overview.content.drafts > 1 ? "questions à valider" : "question à valider" }}</b>
+              Relis les brouillons et publie-les par lots.
+            </span>
+            <AppIcon name="chevron" :size="20" />
+          </button>
+          <button
+            class="card todo"
+            :class="{ 'todo--warning': overview.scheduledDailyChallenges === 0 }"
+            type="button"
+            @click="openTab('dailyChallenges')"
+          >
+            <strong>{{ overview.scheduledDailyChallenges }}</strong>
+            <span>
+              <b>{{ overview.scheduledDailyChallenges > 1 ? "Marelles programmées" : "Marelle programmée" }}</b>
+              {{ overview.scheduledDailyChallenges === 0
+                ? "Prépare la prochaine pour ne pas laisser un jour vide."
+                : "Ajoute les suivantes en quelques secondes avec le tirage au sort." }}
+            </span>
+            <AppIcon name="chevron" :size="20" />
+          </button>
+        </div>
 
-        <section class="admin-panel">
-          <div>
-            <p class="eyebrow">Répartition</p>
-            <h2>Comptes utilisateurs</h2>
-          </div>
-          <dl class="admin-breakdown">
-            <div>
-              <dt>Élèves</dt>
-              <dd>{{ overview.users.students }}</dd>
-            </div>
-            <div>
-              <dt>Administrateurs</dt>
-              <dd>{{ overview.users.admins }}</dd>
-            </div>
+        <section class="card" aria-label="Contenu et comptes">
+          <dl class="figures">
+            <div><dt>Élèves</dt><dd>{{ overview.users.students }}</dd></div>
+            <div><dt>Admins</dt><dd>{{ overview.users.admins }}</dd></div>
+            <div><dt>Matières actives</dt><dd>{{ overview.activeSubjects }}</dd></div>
+            <div><dt>Thèmes</dt><dd>{{ overview.content.themes }}</dd></div>
+            <div><dt>Questions</dt><dd>{{ overview.content.questions }}</dd></div>
           </dl>
         </section>
 
-        <section class="admin-panel" aria-labelledby="connections-title">
-          <div class="admin-panel-heading">
-            <div>
-              <p class="eyebrow">Activité</p>
-              <h2 id="connections-title">Connexions utilisateurs</h2>
-            </div>
-            <p>Dernière : {{ formatDateTime(overview.connections.lastAt) }}</p>
+        <section class="card section" aria-labelledby="connections-title">
+          <div class="section__head">
+            <h2 id="connections-title">Connexions</h2>
+            <span class="muted">Dernière : {{ formatDateTime(overview.connections.lastAt) }}</span>
           </div>
-
-          <dl class="admin-breakdown admin-breakdown--connections">
-            <div>
-              <dt>Sur les 24 dernières heures</dt>
-              <dd>{{ overview.connections.last24Hours }}</dd>
-            </div>
-            <div>
-              <dt>Sur les 7 derniers jours</dt>
-              <dd>{{ overview.connections.last7Days }}</dd>
-            </div>
-            <div>
-              <dt>Depuis le début du suivi</dt>
-              <dd>{{ overview.connections.total }}</dd>
-            </div>
+          <dl class="figures figures--inside">
+            <div><dt>Sur 24 heures</dt><dd>{{ overview.connections.last24Hours }}</dd></div>
+            <div><dt>Sur 7 jours</dt><dd>{{ overview.connections.last7Days }}</dd></div>
+            <div><dt>Personnes sur 7 jours</dt><dd>{{ overview.connections.activeUsersLast7Days }}</dd></div>
+            <div><dt>Sessions ouvertes</dt><dd>{{ overview.activeSessions }}</dd></div>
+            <div><dt>Depuis le début</dt><dd>{{ overview.connections.total }}</dd></div>
           </dl>
-
-          <div class="admin-recent-logins">
-            <h3>Connexions récentes</h3>
-            <p v-if="overview.connections.recent.length === 0" class="admin-empty-copy">
-              Aucune connexion enregistrée pour le moment.
-            </p>
-            <template v-else>
-              <article
-                v-for="login in overview.connections.recent"
-                :key="login.id"
-                class="admin-login-row"
-              >
-                <span class="admin-user-avatar" aria-hidden="true">{{ login.avatarEmoji }}</span>
-                <span>
-                  <strong>{{ login.displayName }}</strong>
-                  <small>{{ login.email }}</small>
-                </span>
-                <time :datetime="login.occurredAt">{{ formatDateTime(login.occurredAt) }}</time>
-              </article>
-            </template>
-          </div>
+          <ul class="rows">
+            <li v-for="login in overview.connections.recent" :key="login.id">
+              <span class="avatar" aria-hidden="true">{{ login.avatarEmoji }}</span>
+              <span class="rows__copy">
+                <strong>{{ login.displayName }}</strong>
+                <small>{{ login.email }}</small>
+              </span>
+              <time class="muted" :datetime="login.occurredAt">{{ formatDateTime(login.occurredAt) }}</time>
+            </li>
+          </ul>
         </section>
       </template>
     </section>
 
-    <AdminLeaguesPanel v-else-if="activeTab === 'leagues'" />
+    <AdminReviewPanel v-else-if="activeTab === 'review'" @changed="loadOverview" />
+    <AdminDailyChallengesPanel v-else-if="activeTab === 'dailyChallenges'" @changed="loadOverview" />
+    <AdminContentPanel v-else-if="activeTab === 'content'" @changed="loadOverview" />
     <AdminUsersPanel v-else-if="activeTab === 'users'" />
     <AdminSubjectsPanel v-else-if="activeTab === 'subjects'" />
-    <template v-else-if="activeTab === 'dailyChallenges'">
-      <p
-        v-if="overview?.scheduledDailyChallenges === 0"
-        class="notice admin-schedule-notice"
-        role="status"
-      >
-        <span aria-hidden="true">⚠️</span>
-        <span>
-          <strong>Aucune Marelle n’est planifiée.</strong>
-          Programme la prochaine édition pour assurer la continuité des défis quotidiens.
-        </span>
-      </p>
-      <AdminDailyChallengesPanel @changed="loadOverview" />
-    </template>
-    <AdminContentPanel v-else />
+    <AdminLeaguesPanel v-else />
   </div>
 </template>

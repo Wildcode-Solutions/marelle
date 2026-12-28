@@ -82,7 +82,7 @@ function isChallengeHistoryRow(value: unknown): value is ChallengeHistoryRow {
 export async function progression(
   request: Request,
   env: Env,
-  userId: string,
+  { id: userId, role }: { id: string; role: "student" | "admin" },
 ): Promise<Response> {
   const today = currentAppDate();
   const batch = await env.DB.batch([
@@ -238,7 +238,8 @@ export async function progression(
       prompt: mistake.prompt,
       explanation: mistake.explanation,
       correctAnswer: mistake.correct_answer,
-      chapterTitle: mistake.chapter_title,
+      // Le thème révélerait une partie de la réponse : seuls les administrateurs le voient.
+      chapterTitle: role === "admin" ? mistake.chapter_title : null,
       subject: {
         name: mistake.subject_name,
         icon: mistake.subject_icon,

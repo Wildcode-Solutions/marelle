@@ -1,4 +1,5 @@
 import { HttpError, json } from "../lib/http";
+import { normalizeAnswer } from "../lib/questions";
 import { questionInput, themeById, type QuestionInput, type ThemeRow } from "./admin-content";
 
 const MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
@@ -26,12 +27,11 @@ const FORMAT_GUIDE = `Format de réponse : {"questions": [ ... ]}. Chaque questi
 - QCM : {"kind": "multiple_choice", "prompt": "...", "choices": [{"label": "...", "isCorrect": true}, {"label": "...", "isCorrect": false}], "explanation": "...", "difficulty": 2}
   3 ou 4 propositions (6 au maximum), au moins une correcte, distracteurs plausibles.
 - Vrai/faux : {"kind": "true_false", "prompt": "Affirmation à juger", "answer": true, "explanation": "...", "difficulty": 1}
-- Réponse courte : {"kind": "short_answer", "prompt": "...", "expectedAnswer": "...", "acceptedAnswers": ["variante"], "explanation": "...", "difficulty": 2}
-  Réponse de un à trois mots ; acceptedAnswers liste les autres formulations correctes (peut être vide).
 - Réponse numérique : {"kind": "numeric", "prompt": "...", "expectedAnswer": "12.5", "numericTolerance": 0, "answerUnit": "cm", "explanation": "...", "difficulty": 3}
   expectedAnswer est un nombre écrit avec un point décimal ; answerUnit peut être "".
-- Texte à trous : {"kind": "fill_in_blank", "prompt": "La capitale de la France est {{1}}.", "items": [{"answer": "Paris", "acceptedAnswers": []}], "explanation": "...", "difficulty": 2}
-  Les repères {{1}}, {{2}}… apparaissent dans l’ordre, avec exactement un élément items par repère (6 au maximum).
+- Texte à trous : {"kind": "fill_in_blank", "prompt": "La capitale de la France est {{1}}.", "items": [{"answer": "Paris", "acceptedAnswers": []}], "distractors": ["Lyon", "Marseille", "Bruxelles"], "explanation": "...", "difficulty": 2}
+  L’élève place des mots-étiquettes dans la phrase : chaque answer fait un à trois mots. distractors contient
+  3 mots pièges plausibles, de même nature que les réponses, mais faux dans tous les trous. Les repères {{1}}, {{2}}… apparaissent dans l’ordre, avec exactement un élément items par repère (6 au maximum).
 - Mise en ordre : {"kind": "ordering", "prompt": "Range du plus petit au plus grand.", "items": [{"answer": "premier"}, {"answer": "deuxième"}, {"answer": "troisième"}], "explanation": "...", "difficulty": 3}
   items est donné dans l’ordre correct (3 à 6 éléments).
 - Association : {"kind": "matching", "prompt": "Associe chaque pays à sa capitale.", "items": [{"prompt": "France", "answer": "Paris"}, {"prompt": "Italie", "answer": "Rome"}, {"prompt": "Espagne", "answer": "Madrid"}], "explanation": "...", "difficulty": 2}
@@ -62,7 +62,7 @@ function userPrompt(theme: ThemeRow, existingPrompts: string[]): string {
   return `${themeDescription(theme)}${existing}
 
 Rédige ${QUESTION_COUNT} nouvelles questions différentes sur ce thème. Varie les formats : environ 4 QCM,
-puis un mélange de vrai/faux, réponses courtes, textes à trous, mises en ordre et associations, et
+puis un mélange de vrai/faux, textes à trous, mises en ordre et associations, et
 des réponses numériques seulement si la matière s’y prête. Répartis les difficultés de 1 à 4.
 
 ${FORMAT_GUIDE}`;
@@ -79,6 +79,28 @@ function normalizedPrompt(prompt: string): string {
     .replace(/[^\p{Letter}\p{Number}]+/gu, " ")
     .trim()
     .toLocaleLowerCase("fr");
+}
+
+/** Garde les mots pièges exploitables : un mot en double ou correct ne doit pas faire perdre la question. */
+function usableDistractors(value: unknown, items: unknown): string[] {
+  const seen = new Set(
+    (Array.isArray(items) ? items : []).flatMap((item) =>
+      isRecord(item)
+        ? [item.answer, ...(Array.isArray(item.acceptedAnswers) ? item.acceptedAnswers : [])]
+            .filter((answer) => typeof answer === "string")
+            .map(normalizeAnswer)
+        : [],
+    ),
+  );
+  const words: string[] = [];
+  for (const word of Array.isArray(value) ? value : []) {
+    if (typeof word !== "string" || !word.trim() || word.trim().length > 60) continue;
+    const key = normalizeAnswer(word);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    words.push(word.trim());
+  }
+  return words.slice(0, 6);
 }
 
 /**
@@ -121,6 +143,10 @@ function toQuestion(candidate: unknown, themeId: string): GeneratedQuestion | nu
           }
         : item,
     );
+  }
+
+  if (candidate.kind === "fill_in_blank") {
+    body.distractors = usableDistractors(candidate.distractors, body.items);
   }
 
   try {

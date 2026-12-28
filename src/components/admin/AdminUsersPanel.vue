@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 
-import { api, ApiError } from "@/services/api";
+import AdminSheet from "@/components/admin/AdminSheet.vue";
+import AppIcon from "@/components/AppIcon.vue";
+import { api, errorText } from "@/services/api";
 import { auth } from "@/services/auth";
+import { showToast } from "@/services/toast";
 import type { AdminUser, SchoolLevel, UserRole } from "@/types/domain";
 
 const students = ref<AdminUser[]>([]);
@@ -13,12 +16,13 @@ const hasMoreAdmins = ref(false);
 const isLoading = ref(true);
 const isSaving = ref(false);
 const errorMessage = ref("");
-const successMessage = ref("");
 const editingUser = ref<AdminUser | null>(null);
-const requestDateFormatter = new Intl.DateTimeFormat("fr-FR", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+const dateFormatter = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+
+const lists = computed(() => [
+  { role: "admin" as const, title: "Admins", users: admins.value, hasMore: hasMoreAdmins.value },
+  { role: "student" as const, title: "Élèves", users: students.value, hasMore: hasMoreStudents.value },
+]);
 
 const form = reactive({
   displayName: "",
@@ -27,26 +31,10 @@ const form = reactive({
   role: "student" as UserRole,
 });
 
-function messageFrom(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Une erreur inattendue est survenue.";
-}
-
-function formatLoginDate(value: string | null): string {
-  if (!value) return "Jamais connecté";
-  return `Dernière connexion ${new Date(value).toLocaleString("fr-FR", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  })}`;
-}
-
-function loginCountLabel(count: number): string {
-  return `${count} connexion${count > 1 ? "s" : ""}`;
-}
-
-function formatLastRequest(value: string | null): string {
-  if (!value) return "jamais";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : requestDateFormatter.format(date);
+function activityLabel(user: AdminUser): string {
+  if (!user.lastLoginAt) return "Jamais connecté";
+  const lastSeen = user.lastRequestAt ?? user.lastLoginAt;
+  return `Vu le ${dateFormatter.format(new Date(lastSeen))}, ${user.loginCount} connexion${user.loginCount > 1 ? "s" : ""}`;
 }
 
 async function loadUsers(): Promise<void> {
@@ -64,7 +52,7 @@ async function loadUsers(): Promise<void> {
     hasMoreStudents.value = studentResponse.pagination.hasMore;
     hasMoreAdmins.value = adminResponse.pagination.hasMore;
   } catch (error) {
-    errorMessage.value = messageFrom(error);
+    errorMessage.value = errorText(error);
   } finally {
     isLoading.value = false;
   }
@@ -79,7 +67,7 @@ async function loadMore(role: UserRole): Promise<void> {
     if (role === "admin") hasMoreAdmins.value = response.pagination.hasMore;
     else hasMoreStudents.value = response.pagination.hasMore;
   } catch (error) {
-    errorMessage.value = messageFrom(error);
+    errorMessage.value = errorText(error);
   }
 }
 
@@ -90,7 +78,6 @@ function startEditing(user: AdminUser): void {
   form.schoolLevelId = user.schoolLevel.id;
   form.role = user.role;
   errorMessage.value = "";
-  successMessage.value = "";
 }
 
 function cancelEditing(): void {
@@ -101,7 +88,6 @@ async function saveUser(): Promise<void> {
   if (!editingUser.value) return;
   isSaving.value = true;
   errorMessage.value = "";
-  successMessage.value = "";
   try {
     const response = await api.admin.updateUser(editingUser.value.id, {
       displayName: form.displayName,
@@ -109,11 +95,11 @@ async function saveUser(): Promise<void> {
       schoolLevelId: form.schoolLevelId,
       role: form.role,
     });
-    successMessage.value = `Le compte de ${response.user.displayName} a été enregistré.`;
+    showToast(`Compte de ${response.user.displayName} enregistré.`);
     editingUser.value = null;
     await loadUsers();
   } catch (error) {
-    errorMessage.value = messageFrom(error);
+    errorMessage.value = errorText(error);
   } finally {
     isSaving.value = false;
   }
@@ -123,13 +109,12 @@ async function promote(user: AdminUser): Promise<void> {
   if (!window.confirm(`Donner les droits administrateur à ${user.displayName} ?`)) return;
   isSaving.value = true;
   errorMessage.value = "";
-  successMessage.value = "";
   try {
     await api.admin.updateUser(user.id, { role: "admin" });
-    successMessage.value = `${user.displayName} est maintenant administrateur.`;
+    showToast(`${user.displayName} a maintenant les droits d’administration.`);
     await loadUsers();
   } catch (error) {
-    errorMessage.value = messageFrom(error);
+    errorMessage.value = errorText(error);
   } finally {
     isSaving.value = false;
   }
@@ -139,145 +124,103 @@ onMounted(loadUsers);
 </script>
 
 <template>
-  <section class="admin-workspace" aria-labelledby="users-title">
-    <div class="admin-section-heading">
+  <section class="stack" aria-labelledby="users-title">
+    <header class="admin-head">
       <div>
-        <p class="eyebrow">Comptes</p>
-        <h2 id="users-title">Utilisateurs et administrateurs</h2>
-        <p>Modifie les profils et attribue les droits d’administration.</p>
+        <h2 id="users-title">Comptes</h2>
+        <p class="muted">Modifie un profil ou donne les droits d’administration.</p>
       </div>
-      <button class="compact-button" type="button" :disabled="isLoading" @click="loadUsers">
-        Actualiser
+      <button class="btn btn--small" type="button" :disabled="isLoading" @click="loadUsers">
+        <AppIcon name="refresh" :size="18" /> Actualiser
       </button>
-    </div>
+    </header>
 
-    <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
-    <p v-if="successMessage" class="admin-success" aria-live="polite">{{ successMessage }}</p>
-    <p v-if="isLoading" class="notice" aria-live="polite">Chargement des comptes…</p>
+    <p v-if="errorMessage && !editingUser" class="notice notice--error" role="alert">{{ errorMessage }}</p>
+    <template v-if="isLoading">
+      <span class="skeleton" style="height: 360px"></span>
+      <span class="sr-only" aria-live="polite">Chargement des comptes</span>
+    </template>
 
     <template v-else>
-      <section class="admin-list-block" aria-labelledby="admins-title">
-        <div class="admin-list-title">
-          <h3 id="admins-title">Administrateurs</h3>
-          <span>{{ admins.length }}</span>
+      <section v-for="list in lists" :key="list.role" class="card section" :aria-label="list.title">
+        <div class="section__head">
+          <h3>{{ list.title }}</h3>
+          <span class="pill">{{ list.users.length }}{{ list.hasMore ? "+" : "" }}</span>
         </div>
-        <div class="admin-user-list">
-          <article v-for="user in admins" :key="user.id" class="admin-user-row">
-            <div class="admin-user-avatar" aria-hidden="true">{{ user.avatarEmoji }}</div>
-            <div class="admin-user-copy">
+        <ul class="rows">
+          <li v-for="user in list.users" :key="user.id" class="account">
+            <span class="avatar" aria-hidden="true">{{ user.avatarEmoji }}</span>
+            <span class="rows__copy">
               <strong>
                 {{ user.displayName }}
-                <small v-if="user.id === auth.user.value?.id">(toi)</small>
+                <span v-if="user.id === auth.user.value?.id" class="pill pill--blue">toi</span>
               </strong>
-              <span>{{ user.email }} · {{ user.schoolLevel.label }} · {{ user.xp }} XP</span>
-              <span class="admin-user-connection">
-                {{ formatLoginDate(user.lastLoginAt) }} · {{ loginCountLabel(user.loginCount) }}
-              </span>
-              <span>Dernière requête : {{ formatLastRequest(user.lastRequestAt) }}</span>
-            </div>
-            <button class="compact-button" type="button" @click="startEditing(user)">
-              Éditer
-            </button>
-          </article>
-        </div>
-        <button
-          v-if="hasMoreAdmins"
-          class="secondary-button admin-load-more"
-          type="button"
-          @click="loadMore('admin')"
-        >
-          Charger plus
-        </button>
-      </section>
-
-      <section class="admin-list-block" aria-labelledby="students-title">
-        <div class="admin-list-title">
-          <h3 id="students-title">Utilisateurs</h3>
-          <span>{{ students.length }}</span>
-        </div>
-        <div class="admin-user-list">
-          <article v-for="user in students" :key="user.id" class="admin-user-row">
-            <div class="admin-user-avatar" aria-hidden="true">{{ user.avatarEmoji }}</div>
-            <div class="admin-user-copy">
-              <strong>{{ user.displayName }}</strong>
-              <span>{{ user.email }} · {{ user.schoolLevel.label }} · {{ user.xp }} XP</span>
-              <span class="admin-user-connection">
-                {{ formatLoginDate(user.lastLoginAt) }} · {{ loginCountLabel(user.loginCount) }}
-              </span>
-              <span>Dernière requête : {{ formatLastRequest(user.lastRequestAt) }}</span>
-            </div>
-            <div class="admin-row-actions">
-              <button class="compact-button" type="button" @click="startEditing(user)">
-                Éditer
-              </button>
+              <small>{{ user.email }}</small>
+              <small>{{ user.schoolLevel.label }}, {{ user.xp }} XP. {{ activityLabel(user) }}</small>
+            </span>
+            <span class="account__actions">
               <button
-                class="compact-button compact-button--primary"
+                v-if="user.role === 'student'"
+                class="btn btn--small"
                 type="button"
                 :disabled="isSaving"
                 @click="promote(user)"
-              >
-                Passer admin
-              </button>
-            </div>
-          </article>
-        </div>
-        <button
-          v-if="hasMoreStudents"
-          class="secondary-button admin-load-more"
-          type="button"
-          @click="loadMore('student')"
-        >
-          Charger plus
+              >Passer admin</button>
+              <button
+                class="icon-btn"
+                type="button"
+                :aria-label="`Modifier le compte de ${user.displayName}`"
+                @click="startEditing(user)"
+              ><AppIcon name="pencil" :size="20" /></button>
+            </span>
+          </li>
+        </ul>
+        <button v-if="list.hasMore" class="btn btn--small" type="button" @click="loadMore(list.role)">
+          Afficher plus
         </button>
       </section>
     </template>
 
-    <Teleport to="body">
-      <div v-if="editingUser" class="admin-editor-overlay" @click.self="cancelEditing">
-        <form class="admin-editor" @submit.prevent="saveUser">
-        <div class="admin-editor-heading">
-          <div>
-            <p class="eyebrow">Modifier le compte</p>
-            <h2>{{ editingUser.displayName }}</h2>
-          </div>
-          <button class="icon-button" type="button" aria-label="Fermer" @click="cancelEditing">×</button>
-        </div>
-
-        <label class="form-field">
-          <span>Nom affiché</span>
-          <input v-model="form.displayName" required minlength="2" maxlength="40" />
-        </label>
-        <label class="form-field">
-          <span>Adresse e-mail</span>
-          <input v-model="form.email" required type="email" maxlength="254" />
-        </label>
-        <label class="form-field">
+    <AdminSheet
+      v-if="editingUser"
+      title="Modifier le compte"
+      :subtitle="editingUser.displayName"
+      @close="cancelEditing"
+      @submit="saveUser"
+    >
+      <label class="field">
+        <span>Prénom ou pseudo</span>
+        <input v-model="form.displayName" required minlength="2" maxlength="40" />
+      </label>
+      <label class="field">
+        <span>Adresse e-mail</span>
+        <input v-model="form.email" required type="email" maxlength="254" />
+      </label>
+      <div class="form-grid">
+        <label class="field">
           <span>Niveau scolaire</span>
           <select v-model="form.schoolLevelId" required>
-            <option v-for="level in schoolLevels" :key="level.id" :value="level.id">
-              {{ level.label }}
-            </option>
+            <option v-for="level in schoolLevels" :key="level.id" :value="level.id">{{ level.label }}</option>
           </select>
         </label>
-        <label class="form-field">
+        <label class="field">
           <span>Rôle</span>
           <select v-model="form.role" :disabled="editingUser.id === auth.user.value?.id">
-            <option value="student">Utilisateur</option>
-            <option value="admin">Administrateur</option>
+            <option value="student">Élève</option>
+            <option value="admin">Admin</option>
           </select>
         </label>
-        <p v-if="editingUser.id === auth.user.value?.id" class="admin-help">
-          Tu ne peux pas retirer ton propre rôle administrateur.
-        </p>
-
-        <div class="admin-form-actions">
-          <button class="secondary-button" type="button" @click="cancelEditing">Annuler</button>
-          <button class="primary-button admin-primary-button" type="submit" :disabled="isSaving">
-            {{ isSaving ? "Enregistrement…" : "Enregistrer" }}
-          </button>
-        </div>
-        </form>
       </div>
-    </Teleport>
+      <p v-if="editingUser.id === auth.user.value?.id" class="help">
+        Tu ne peux pas retirer tes propres droits d’administration.
+      </p>
+      <p v-if="errorMessage" class="notice notice--error" role="alert">{{ errorMessage }}</p>
+      <template #actions>
+        <button class="btn" type="button" @click="cancelEditing">Annuler</button>
+        <button class="btn btn--primary" type="submit" :disabled="isSaving">
+          {{ isSaving ? "Enregistrement…" : "Enregistrer" }}
+        </button>
+      </template>
+    </AdminSheet>
   </section>
 </template>

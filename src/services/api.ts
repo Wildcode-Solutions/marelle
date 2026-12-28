@@ -3,6 +3,7 @@ import type {
   AdminDailyChallenge,
   AdminDailyChallengeInput,
   AdminDailyQuestion,
+  AdminDraftsResponse,
   AdminGeneratedQuestionsResponse,
   AdminLeagueStats,
   AdminOverview,
@@ -27,9 +28,9 @@ import type {
   LoginInput,
   ProfileResponse,
   ProgressionResponse,
+  QuestionStatus,
   RegisterInput,
   SchoolLevelsResponse,
-  SubjectSummary,
   UpdateAdminUserInput,
   UpdatePasswordInput,
   UpdateProfileInput,
@@ -46,6 +47,11 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** Message à afficher pour une erreur : celui de l’API s’il existe, sinon un texte générique. */
+export function errorText(error: unknown): string {
+  return error instanceof ApiError ? error.message : "Une erreur inattendue est survenue. Réessaie.";
 }
 
 async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -131,6 +137,12 @@ export const api = {
       requestJson<{ questions: AdminQuestion[] }>(
         `/api/admin/questions?themeId=${encodeURIComponent(themeId)}`,
       ),
+    drafts: (themeId: string | null) =>
+      requestJson<AdminDraftsResponse>(
+        `/api/admin/questions?status=draft${themeId ? `&themeId=${encodeURIComponent(themeId)}` : ""}`,
+      ),
+    updateQuestionsStatus: (questionIds: string[], status: QuestionStatus) =>
+      patchJson<{ updatedCount: number }>("/api/admin/questions", { questionIds, status }),
     generateQuestions: (themeId: string) =>
       postJson<AdminGeneratedQuestionsResponse>(
         `/api/admin/themes/${encodeURIComponent(themeId)}/generate-questions`,
@@ -169,8 +181,6 @@ export const api = {
     finish: (attemptId: string) =>
       postJson<DailyChallengeResponse>("/api/daily-challenge/finish", { attemptId }),
   },
-  subjects: (level = "6e") =>
-    requestJson<SubjectSummary[]>(`/api/subjects?level=${encodeURIComponent(level)}`),
   auth: {
     me: () => requestJson<AuthResponse>("/api/auth/me"),
     login: (input: LoginInput) => postJson<AuthResponse>("/api/auth/login", input),

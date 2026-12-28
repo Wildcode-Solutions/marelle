@@ -45,6 +45,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="host" class="web-emoji-picker">
-    <p v-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
+    <p v-if="loadError" class="notice notice--error" role="alert">{{ loadError }}</p>
   </div>
 </template>

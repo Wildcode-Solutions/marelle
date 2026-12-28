@@ -3,6 +3,16 @@ import { createRouter, createWebHistory } from "vue-router";
 import { auth } from "@/services/auth";
 import HomeView from "@/views/HomeView.vue";
 
+declare module "vue-router" {
+  interface RouteMeta {
+    /** Plein écran, sans barre de navigation. */
+    focus?: boolean;
+    guestOnly?: boolean;
+    requiresAdmin?: boolean;
+    requiresAuth?: boolean;
+  }
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
@@ -16,7 +26,7 @@ const router = createRouter({
       path: "/marelle-du-jour",
       name: "daily-challenge",
       component: () => import("@/views/DailyChallengeView.vue"),
-      meta: { requiresAuth: true },
+      meta: { requiresAuth: true, focus: true },
     },
     {
       path: "/progression",

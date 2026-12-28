@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
 
-import { api, ApiError } from "@/services/api";
+import AdminSheet from "@/components/admin/AdminSheet.vue";
+import AppIcon from "@/components/AppIcon.vue";
+import { api, errorText } from "@/services/api";
+import { showToast } from "@/services/toast";
 import type { AdminSubject, AdminSubjectInput } from "@/types/domain";
 
 const subjects = ref<AdminSubject[]>([]);
@@ -10,7 +13,6 @@ const showForm = ref(false);
 const isLoading = ref(true);
 const isSaving = ref(false);
 const errorMessage = ref("");
-const successMessage = ref("");
 
 const form = reactive<AdminSubjectInput>({
   name: "",
@@ -20,17 +22,13 @@ const form = reactive<AdminSubjectInput>({
   isActive: true,
 });
 
-function messageFrom(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Une erreur inattendue est survenue.";
-}
-
 async function loadSubjects(): Promise<void> {
   isLoading.value = true;
   errorMessage.value = "";
   try {
     subjects.value = (await api.admin.subjects()).subjects;
   } catch (error) {
-    errorMessage.value = messageFrom(error);
+    errorMessage.value = errorText(error);
   } finally {
     isLoading.value = false;
   }
@@ -44,7 +42,6 @@ function newSubject(): void {
   form.color = "#6C5CE7";
   form.isActive = true;
   errorMessage.value = "";
-  successMessage.value = "";
   showForm.value = true;
 }
 
@@ -56,7 +53,6 @@ function editSubject(subject: AdminSubject): void {
   form.color = subject.color;
   form.isActive = subject.isActive;
   errorMessage.value = "";
-  successMessage.value = "";
   showForm.value = true;
 }
 
@@ -68,18 +64,16 @@ function closeForm(): void {
 async function saveSubject(): Promise<void> {
   isSaving.value = true;
   errorMessage.value = "";
-  successMessage.value = "";
   try {
     const input: AdminSubjectInput = { ...form };
     const response = editingSubject.value
       ? await api.admin.updateSubject(editingSubject.value.id, input)
       : await api.admin.createSubject(input);
-    const savedMessage = `La matière « ${response.subject.name} » a été enregistrée.`;
     closeForm();
     await loadSubjects();
-    successMessage.value = savedMessage;
+    showToast(`Matière « ${response.subject.name} » enregistrée.`);
   } catch (error) {
-    errorMessage.value = messageFrom(error);
+    errorMessage.value = errorText(error);
   } finally {
     isSaving.value = false;
   }
@@ -89,112 +83,75 @@ onMounted(loadSubjects);
 </script>
 
 <template>
-  <section class="admin-workspace" aria-labelledby="subjects-title">
-    <div class="admin-section-heading">
+  <section class="stack" aria-labelledby="subjects-title">
+    <header class="admin-head">
       <div>
-        <p class="eyebrow">Catalogue</p>
-        <h2 id="subjects-title">Liste des matières</h2>
-        <p>Consulte, crée et modifie les matières proposées aux élèves.</p>
+        <h2 id="subjects-title">Matières</h2>
+        <p class="muted">Chaque thème appartient à une matière, visible des élèves pendant la Marelle.</p>
       </div>
-      <button class="compact-button compact-button--primary" type="button" @click="newSubject">
-        + Nouvelle matière
+      <button class="btn btn--small btn--primary" type="button" @click="newSubject">
+        <AppIcon name="plus" :size="18" :stroke="2.5" /> Nouvelle matière
       </button>
-    </div>
+    </header>
 
-    <p v-if="errorMessage && !showForm" class="form-error" role="alert">
-      {{ errorMessage }}
-    </p>
-    <p v-if="successMessage" class="admin-success" aria-live="polite">{{ successMessage }}</p>
-    <p v-if="isLoading" class="notice" aria-live="polite">Chargement des matières…</p>
-
-    <template v-else>
-      <div class="admin-list-title">
-        <h3>Toutes les matières</h3>
-        <span>{{ subjects.length }}</span>
-      </div>
-
-      <div v-if="subjects.length" class="admin-subject-list">
-        <article
-          v-for="subject in subjects"
-          :key="subject.id"
-          class="admin-subject-row"
-          :style="{ '--subject-color': subject.color }"
-        >
-          <div class="admin-subject-icon" aria-hidden="true">{{ subject.icon }}</div>
-          <div class="admin-subject-copy">
-            <strong>{{ subject.name }}</strong>
-            <span>
-              {{ subject.shortName }} · {{ subject.slug }} ·
-              {{ subject.themeCount }} thème{{ subject.themeCount !== 1 ? "s" : "" }}
-            </span>
-          </div>
-          <span
-            class="admin-subject-status"
-            :class="{ 'admin-subject-status--inactive': !subject.isActive }"
-          >
-            {{ subject.isActive ? "Visible" : "Masquée" }}
-          </span>
-          <button class="compact-button" type="button" @click="editSubject(subject)">
-            Modifier
-          </button>
-        </article>
-      </div>
-      <p v-else class="admin-empty">Aucune matière n’a encore été créée.</p>
+    <p v-if="errorMessage && !showForm" class="notice notice--error" role="alert">{{ errorMessage }}</p>
+    <template v-if="isLoading">
+      <span class="skeleton" style="height: 320px"></span>
+      <span class="sr-only" aria-live="polite">Chargement des matières</span>
     </template>
+    <p v-else-if="subjects.length === 0 && !errorMessage" class="notice">Aucune matière n’a encore été créée.</p>
+    <ul v-else-if="subjects.length" class="card section rows">
+      <li v-for="subject in subjects" :key="subject.id">
+        <span class="avatar" :style="{ '--avatar-color': subject.color }" aria-hidden="true">{{ subject.icon }}</span>
+        <span class="rows__copy">
+          <strong>{{ subject.name }}</strong>
+          <small>{{ subject.shortName }}, {{ subject.themeCount }} thème{{ subject.themeCount > 1 ? "s" : "" }}</small>
+        </span>
+        <span v-if="!subject.isActive" class="pill">Masquée</span>
+        <button
+          class="icon-btn"
+          type="button"
+          :aria-label="`Modifier la matière ${subject.name}`"
+          @click="editSubject(subject)"
+        ><AppIcon name="pencil" :size="20" /></button>
+      </li>
+    </ul>
 
-    <Teleport to="body">
-      <div v-if="showForm" class="admin-editor-overlay" @click.self="closeForm">
-        <form class="admin-editor" @submit.prevent="saveSubject">
-        <div class="admin-editor-heading">
-          <div>
-            <p class="eyebrow">Catalogue</p>
-            <h2>{{ editingSubject ? "Modifier la matière" : "Nouvelle matière" }}</h2>
-          </div>
-          <button class="icon-button" type="button" aria-label="Fermer" @click="closeForm">×</button>
-        </div>
-
-        <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
-
-        <label class="form-field">
+    <AdminSheet
+      v-if="showForm"
+      :title="editingSubject ? 'Modifier la matière' : 'Nouvelle matière'"
+      @close="closeForm"
+      @submit="saveSubject"
+    >
+      <div class="form-grid">
+        <label class="field">
           <span>Nom complet</span>
-          <input
-            v-model="form.name"
-            required
-            minlength="2"
-            maxlength="80"
-            placeholder="Mathématiques"
-          />
+          <input v-model="form.name" required minlength="2" maxlength="80" placeholder="Mathématiques" />
         </label>
-        <label class="form-field">
+        <label class="field">
           <span>Nom court</span>
           <input v-model="form.shortName" required maxlength="30" placeholder="Maths" />
         </label>
-        <div class="admin-form-grid">
-          <label class="form-field">
-            <span>Icône</span>
-            <input v-model="form.icon" required maxlength="32" placeholder="➗" />
-          </label>
-          <label class="form-field admin-color-field">
-            <span>Couleur</span>
-            <span class="admin-color-control">
-              <input v-model="form.color" type="color" aria-label="Couleur de la matière" />
-              <output>{{ form.color.toUpperCase() }}</output>
-            </span>
-          </label>
-        </div>
-        <label class="admin-check-field">
-          <input v-model="form.isActive" type="checkbox" />
-          <span>Matière visible par les élèves</span>
+        <label class="field">
+          <span>Icône (un emoji)</span>
+          <input v-model="form.icon" required maxlength="32" />
         </label>
-
-        <div class="admin-form-actions">
-          <button class="secondary-button" type="button" @click="closeForm">Annuler</button>
-          <button class="primary-button admin-primary-button" type="submit" :disabled="isSaving">
-            {{ isSaving ? "Enregistrement…" : "Enregistrer la matière" }}
-          </button>
-        </div>
-        </form>
+        <label class="field">
+          <span>Couleur</span>
+          <input v-model="form.color" type="color" />
+        </label>
       </div>
-    </Teleport>
+      <label class="check-field">
+        <input v-model="form.isActive" type="checkbox" />
+        <span>Matière visible par les élèves</span>
+      </label>
+      <p v-if="errorMessage" class="notice notice--error" role="alert">{{ errorMessage }}</p>
+      <template #actions>
+        <button class="btn" type="button" @click="closeForm">Annuler</button>
+        <button class="btn btn--primary" type="submit" :disabled="isSaving">
+          {{ isSaving ? "Enregistrement…" : "Enregistrer" }}
+        </button>
+      </template>
+    </AdminSheet>
   </section>
 </template>

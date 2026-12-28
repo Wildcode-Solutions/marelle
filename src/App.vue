@@ -1,17 +1,31 @@
 <script setup lang="ts">
-import BottomNavigation from "@/components/BottomNavigation.vue";
+import { computed } from "vue";
+import { useRoute } from "vue-router";
+
+import AppNavigation from "@/components/AppNavigation.vue";
 import { auth } from "@/services/auth";
+import { runToastAction, toast } from "@/services/toast";
+
+const route = useRoute();
+// Pendant une Marelle, la navigation disparaît pour laisser toute la place à la question.
+const showNavigation = computed(() => auth.isAuthenticated.value && !route.meta.focus);
 </script>
 
 <template>
-  <div class="app-shell">
-    <main class="app-content" :class="{ 'app-content--guest': !auth.isAuthenticated.value }">
-      <RouterView v-slot="{ Component, route }">
-        <Transition name="page-sheet" mode="out-in">
-          <component :is="Component" :key="route.path" />
+  <div class="app" :class="{ 'app--nav': showNavigation }">
+    <AppNavigation v-if="showNavigation" />
+    <main class="app__main">
+      <RouterView v-slot="{ Component, route: current }">
+        <Transition name="page" mode="out-in">
+          <component :is="Component" :key="current.path" />
         </Transition>
       </RouterView>
     </main>
-    <BottomNavigation v-if="auth.isAuthenticated.value" />
+    <Transition name="toast">
+      <div v-if="toast" class="toast" role="status">
+        <span>{{ toast.message }}</span>
+        <button v-if="toast.action" type="button" @click="runToastAction">{{ toast.action.label }}</button>
+      </div>
+    </Transition>
   </div>
 </template>

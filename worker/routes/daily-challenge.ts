@@ -2,11 +2,19 @@ import { currentAppDate } from "../lib/date";
 import { HttpError, json, readJsonObject } from "../lib/http";
 import {
   evaluateAnswer,
+  parseStringList,
   recordAnswer,
   type AnswerSubmission,
-  type QuestionKind,
+  type StoredQuestionKind,
 } from "../lib/questions";
+import { stableShuffle } from "../lib/shuffle";
+import { buildWordBank, candidateWords } from "../lib/word-bank";
 import { awardLeagueXp, getLeagueMe } from "../lib/league";
+
+interface SessionUser {
+  id: string;
+  role: "student" | "admin";
+}
 
 interface ChallengeRow {
   id: string;
@@ -21,14 +29,17 @@ interface QuestionRow {
   choice_label: string | null;
   choice_position: number | null;
   difficulty: number;
+  distractors: string;
   id: string;
+  item_accepted_answers: string | null;
   item_answer: string | null;
   item_id: string | null;
   item_position: number | null;
   item_prompt: string | null;
-  kind: QuestionKind;
+  kind: StoredQuestionKind;
   position: number;
   prompt: string;
+  theme_title: string;
 }
 
 interface AttemptRow {
@@ -74,6 +85,10 @@ export interface DailyChallengeQuestion {
   orderingItems: Array<{ id: string; label: string }>;
   position: number;
   prompt: string;
+  /** Thème de la question : renseigné uniquement pour les administrateurs. */
+  themeTitle: string | null;
+  /** Mots à placer dans un texte à trous ; vide si l’élève doit écrire ses réponses. */
+  wordBank: string[];
 }
 
 function requiredIdentifier(body: Record<string, unknown>, field: string): string {
@@ -170,26 +185,6 @@ function answerSubmission(body: Record<string, unknown>): AnswerSubmission {
   };
 }
 
-function stableShuffle<T>(values: T[], seed: string): T[] {
-  const shuffled = [...values];
-  let state = 2_166_136_261;
-  for (const character of seed) {
-    state ^= character.charCodeAt(0);
-    state = Math.imul(state, 16_777_619);
-  }
-  for (let index = shuffled.length - 1; index > 0; index -= 1) {
-    state ^= state << 13;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    const target = (state >>> 0) % (index + 1);
-    [shuffled[index], shuffled[target]] = [shuffled[target]!, shuffled[index]!];
-  }
-  if (shuffled.length > 1 && shuffled.every((value, index) => value === values[index])) {
-    [shuffled[0], shuffled[1]] = [shuffled[1]!, shuffled[0]!];
-  }
-  return shuffled;
-}
-
 async function activeChallenge(env: Env, date: string): Promise<ChallengeRow | null> {
   return env.DB.prepare(
     `SELECT
@@ -210,6 +205,7 @@ async function activeChallenge(env: Env, date: string): Promise<ChallengeRow | n
 async function challengeQuestions(
   env: Env,
   challengeId: string,
+  isAdmin: boolean,
 ): Promise<DailyChallengeQuestion[]> {
   const { results } = await env.DB.prepare(
     `SELECT
@@ -218,6 +214,8 @@ async function challengeQuestions(
       q.prompt,
       q.difficulty,
       q.answer_unit,
+      q.distractors,
+      c.title AS theme_title,
       dcq.position,
       ac.id AS choice_id,
       ac.label AS choice_label,
@@ -225,9 +223,11 @@ async function challengeQuestions(
       qi.id AS item_id,
       qi.item_prompt,
       qi.item_answer,
+      qi.accepted_answers AS item_accepted_answers,
       qi.position AS item_position
      FROM daily_challenge_questions dcq
      JOIN questions q ON q.id = dcq.question_id
+     JOIN chapters c ON c.id = q.chapter_id
      LEFT JOIN answer_choices ac ON ac.question_id = q.id
      LEFT JOIN question_items qi ON qi.question_id = q.id
      WHERE dcq.daily_challenge_id = ?1
@@ -237,6 +237,7 @@ async function challengeQuestions(
     .all<QuestionRow>();
 
   const grouped = new Map<string, DailyChallengeQuestion>();
+  const blanks = new Map<string, { answers: string[]; accepted: string[]; distractors: string[] }>();
   for (const row of results) {
     const question = grouped.get(row.id) ?? {
       id: row.id,
@@ -250,12 +251,24 @@ async function challengeQuestions(
       orderingItems: [],
       matchingPrompts: [],
       matchingOptions: [],
+      themeTitle: isAdmin ? row.theme_title : null,
+      wordBank: [],
     };
     if (row.choice_id && row.choice_label) {
       question.choices.push({ id: row.choice_id, label: row.choice_label });
     }
     if (row.item_id && row.item_answer && row.item_position) {
-      if (row.kind === "fill_in_blank") question.blankCount += 1;
+      if (row.kind === "fill_in_blank") {
+        question.blankCount += 1;
+        const blank = blanks.get(row.id) ?? {
+          answers: [],
+          accepted: [],
+          distractors: parseStringList(row.distractors),
+        };
+        blank.answers.push(row.item_answer);
+        blank.accepted.push(...parseStringList(row.item_accepted_answers));
+        blanks.set(row.id, blank);
+      }
       if (row.kind === "ordering") {
         question.orderingItems.push({ id: row.item_id, label: row.item_answer });
       }
@@ -267,8 +280,16 @@ async function challengeQuestions(
     grouped.set(row.id, question);
   }
 
+  const candidates = await candidateWords(env, Array.from(blanks.keys()));
+
   return Array.from(grouped.values()).map((question) => ({
     ...question,
+    wordBank: blanks.has(question.id)
+      ? buildWordBank(
+          { ...blanks.get(question.id)!, candidates: candidates.get(question.id) ?? [] },
+          `${challengeId}:${question.id}:words`,
+        )
+      : [],
     orderingItems: stableShuffle(
       question.orderingItems,
       `${challengeId}:${question.id}:ordering`,
@@ -320,12 +341,12 @@ async function userStreak(env: Env, userId: string): Promise<number> {
   return row?.current_streak ?? 0;
 }
 
-async function challengePayload(env: Env, userId: string) {
+async function challengePayload(env: Env, { id: userId, role }: SessionUser) {
   const challenge = await activeChallenge(env, currentAppDate());
   if (!challenge) return null;
 
   const [questions, attempt] = await Promise.all([
-    challengeQuestions(env, challenge.id),
+    challengeQuestions(env, challenge.id, role === "admin"),
     userAttempt(env, userId, challenge.id),
   ]);
   const answers = attempt ? await attemptAnswers(env, attempt.session_id) : [];
@@ -366,16 +387,17 @@ function isUniqueConstraintError(error: unknown): boolean {
 export async function dailyChallenge(
   request: Request,
   env: Env,
-  userId: string,
+  user: SessionUser,
 ): Promise<Response> {
-  return json(request, { challenge: await challengePayload(env, userId) });
+  return json(request, { challenge: await challengePayload(env, user) });
 }
 
 export async function startDailyChallenge(
   request: Request,
   env: Env,
-  userId: string,
+  user: SessionUser,
 ): Promise<Response> {
+  const userId = user.id;
   const challenge = await activeChallenge(env, currentAppDate());
   if (!challenge) throw new HttpError(404, "Aucune Marelle n’est publiée aujourd’hui.");
 
@@ -403,7 +425,7 @@ export async function startDailyChallenge(
   }
 
   if (!attempt) throw new Error("Daily challenge attempt could not be initialized");
-  return json(request, { challenge: await challengePayload(env, userId) }, { status: 200 });
+  return json(request, { challenge: await challengePayload(env, user) }, { status: 200 });
 }
 
 async function attemptForUser(
@@ -508,15 +530,16 @@ export async function answerDailyChallenge(
 export async function finishDailyChallenge(
   request: Request,
   env: Env,
-  userId: string,
+  user: SessionUser,
 ): Promise<Response> {
+  const userId = user.id;
   const body = await readJsonObject(request);
   const attemptId = requiredIdentifier(body, "attemptId");
   const attempt = await attemptForUser(env, attemptId, userId);
 
   if (attempt.completed_at) {
     const league = await getLeagueMe(env, userId);
-    return json(request, { challenge: await challengePayload(env, userId), league });
+    return json(request, { challenge: await challengePayload(env, user), league });
   }
   assertAttemptPlayable(attempt);
 
@@ -700,7 +723,7 @@ export async function finishDailyChallenge(
   const league = await getLeagueMe(env, userId, now);
 
   return json(request, {
-    challenge: await challengePayload(env, userId),
+    challenge: await challengePayload(env, user),
     league,
     leagueXp: {
       totalAwarded: totalLeagueXpAwarded,

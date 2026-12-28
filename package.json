@@ -28,6 +28,8 @@
     "@capacitor/android": "^8.5.0",
     "@capacitor/core": "^8.5.0",
     "@capacitor/ios": "^8.5.0",
+    "@fontsource-variable/lexend": "^6.0.1",
+    "@fontsource-variable/playwrite-fr-moderne": "^6.0.0",
     "emoji-picker-element": "^1.29.1",
     "vue": "^3.5.41",
     "vue-router": "^4.6.4"

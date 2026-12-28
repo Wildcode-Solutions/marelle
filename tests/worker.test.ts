@@ -202,7 +202,7 @@ describe("Marelle Worker API", () => {
         },
         activeSubjects: 6,
         scheduledDailyChallenges: 0,
-        content: { themes: 6, questions: 2, answers: 6 },
+        content: { themes: 6, questions: 2, drafts: 0, answers: 6 },
       });
 
       const leaguesResponse = await request("/api/admin/leagues", {
@@ -413,22 +413,28 @@ describe("Marelle Worker API", () => {
           .map((choice) => choice.label),
       ).toEqual(["36", "48"]);
 
+      const writtenQuestion = {
+        themeId: themeBody.theme.id,
+        prompt: "Écris le résultat de 9 × 7.",
+        explanation: "Neuf fois sept font soixante-trois.",
+        expectedAnswer: "63",
+        difficulty: 2,
+        xpReward: 10,
+        status: "published",
+        choices: [],
+      };
       const freeAnswerResponse = await request("/api/admin/questions", {
         method: "POST",
         headers: { Cookie: registerCookie },
-        body: JSON.stringify({
-          themeId: themeBody.theme.id,
-          kind: "short_answer",
-          prompt: "Écris le résultat de 9 × 7.",
-          explanation: "Neuf fois sept font soixante-trois.",
-          expectedAnswer: "63",
-          difficulty: 2,
-          xpReward: 10,
-          status: "published",
-          choices: [],
-        }),
+        body: JSON.stringify({ ...writtenQuestion, kind: "short_answer" }),
       });
-      expect(freeAnswerResponse.status).toBe(201);
+      expect(freeAnswerResponse.status).toBe(400);
+      const numericResponse = await request("/api/admin/questions", {
+        method: "POST",
+        headers: { Cookie: registerCookie },
+        body: JSON.stringify({ ...writtenQuestion, kind: "numeric" }),
+      });
+      expect(numericResponse.status).toBe(201);
 
       const updateQuestionResponse = await request(
         `/api/admin/questions/${qcmBody.question.id}`,
@@ -674,10 +680,10 @@ describe("Marelle Worker API", () => {
     const questionId = `q-daily-${crypto.randomUUID()}`;
     await env.DB.prepare(
       `INSERT INTO questions (
-        id, chapter_id, kind, prompt, explanation, expected_answer, accepted_answers,
-        difficulty, xp_reward, status
+        id, chapter_id, kind, response_kind, prompt, explanation, expected_answer,
+        accepted_answers, difficulty, xp_reward, status
       ) VALUES (
-        ?1, 'history-6e-antiquity', 'short_answer', ?2, ?3, 'Athènes', '["Athens"]',
+        ?1, 'history-6e-antiquity', 'short_answer', 'numeric', ?2, ?3, 'Athènes', '["Athens"]',
         2, 12, 'published'
       )`,
     )
@@ -781,14 +787,31 @@ describe("Marelle Worker API", () => {
       challenge: { effectiveStatus: "active", status: "published" },
     });
 
-    const libraryResponse = await request(
-      "/api/admin/daily-question-library?subjectId=history-geography&kind=short_answer",
-      { headers: { Cookie: cookie } },
-    );
+    const libraryPath = "/api/admin/daily-question-library?subjectId=history-geography";
+    const libraryResponse = await request(libraryPath, { headers: { Cookie: cookie } });
     expect(libraryResponse.status).toBe(200);
     await expect(libraryResponse.json()).resolves.toMatchObject({
       questions: [expect.objectContaining({ id: questionId, difficulty: 2 })],
     });
+
+    // Un thème désactivé ne propose plus ses questions, même publiées.
+    const setThemeActive = (isActive: 0 | 1) =>
+      env.DB.prepare(
+        "UPDATE chapters SET is_active = ?1 WHERE id = (SELECT chapter_id FROM questions WHERE id = ?2)",
+      )
+        .bind(isActive, questionId)
+        .run();
+    await setThemeActive(0);
+    const libraryWithoutTheme = await request(libraryPath, { headers: { Cookie: cookie } });
+    await expect(libraryWithoutTheme.json()).resolves.toEqual({ questions: [] });
+    await setThemeActive(1);
+
+    // Une Marelle programmée avant le retrait des questions libres doit rester jouable.
+    await env.DB.prepare("UPDATE questions SET response_kind = 'short_answer' WHERE id = ?1")
+      .bind(questionId)
+      .run();
+    const libraryWithoutFreeAnswers = await request(libraryPath, { headers: { Cookie: cookie } });
+    await expect(libraryWithoutFreeAnswers.json()).resolves.toEqual({ questions: [] });
 
     const currentResponse = await request("/api/daily-challenge", {
       headers: { Cookie: cookie },
@@ -1043,14 +1066,17 @@ describe("Marelle Worker API", () => {
 
     const inputs = [
       {
-        kind: "short_answer",
-        prompt: "Quelle couleur obtient-on avec du jaune et du bleu ?",
+        kind: "true_false",
+        prompt: "Le jaune et le bleu donnent du vert.",
         explanation: "Le jaune et le bleu donnent du vert.",
-        expectedAnswer: "vert",
-        acceptedAnswers: ["green"],
+        expectedAnswer: null,
+        acceptedAnswers: [],
         numericTolerance: null,
         answerUnit: null,
-        choices: [],
+        choices: [
+          { label: "Vrai", isCorrect: true },
+          { label: "Faux", isCorrect: false },
+        ],
         items: [],
       },
       {
@@ -1077,6 +1103,7 @@ describe("Marelle Worker API", () => {
           { prompt: "", answer: "bleu", acceptedAnswers: ["azur"] },
           { prompt: "", answer: "verte", acceptedAnswers: ["vert"] },
         ],
+        distractors: ["rouge", "violet"],
       },
       {
         kind: "ordering",
@@ -1112,6 +1139,7 @@ describe("Marelle Worker API", () => {
 
     const createdQuestions: Array<{
       acceptedAnswers: string[];
+      choices: Array<{ id: string; isCorrect: boolean }>;
       id: string;
       kind: string;
       items: Array<{ id: string; position: number }>;
@@ -1132,6 +1160,7 @@ describe("Marelle Worker API", () => {
       const body = await response.json<{
         question: {
           acceptedAnswers: string[];
+          choices: Array<{ id: string; isCorrect: boolean }>;
           id: string;
           kind: string;
           items: Array<{ id: string; position: number }>;
@@ -1142,7 +1171,6 @@ describe("Marelle Worker API", () => {
     expect(createdQuestions.map((question) => question.kind)).toEqual(
       inputs.map((input) => input.kind),
     );
-    expect(createdQuestions[0]?.acceptedAnswers).toEqual(["green"]);
     expect(createdQuestions[1]?.acceptedAnswers).toEqual(["-2"]);
 
     const today = Object.fromEntries(
@@ -1180,6 +1208,7 @@ describe("Marelle Worker API", () => {
           kind: string;
           matchingOptions: Array<{ id: string }>;
           orderingItems: Array<{ id: string }>;
+          wordBank: string[];
         }>;
       };
     }>();
@@ -1187,8 +1216,12 @@ describe("Marelle Worker API", () => {
     expect(currentBody.challenge.questions.map((question) => question.kind)).toEqual(
       inputs.map((input) => input.kind),
     );
-    expect(currentBody.challenge.questions.find((question) => question.kind === "fill_in_blank"))
-      .toMatchObject({ blankCount: 2 });
+    const blankQuestion = currentBody.challenge.questions.find(
+      (question) => question.kind === "fill_in_blank",
+    );
+    expect(blankQuestion).toMatchObject({ blankCount: 2 });
+    expect([...blankQuestion!.wordBank].sort()).toEqual(["bleu", "rouge", "verte", "violet"]);
+    expect(JSON.stringify(currentBody)).not.toContain("distractors");
     expect(currentBody.challenge.questions.find((question) => question.kind === "ordering")?.orderingItems)
       .toHaveLength(4);
     expect(currentBody.challenge.questions.find((question) => question.kind === "matching")?.matchingOptions)
@@ -1208,7 +1241,7 @@ describe("Marelle Worker API", () => {
     const ordering = createdQuestions.find((question) => question.kind === "ordering")!;
     const matching = createdQuestions.find((question) => question.kind === "matching")!;
     const answers = [
-      { answerText: " GREEN " },
+      { answerChoiceId: createdQuestions[0]!.choices.find((choice) => choice.isCorrect)!.id },
       { answerText: "-2" },
       { blankAnswers: ["azur", "vert"] },
       { orderedItemIds: ordering.items.map((item) => item.id) },
@@ -1325,6 +1358,15 @@ describe("Marelle Worker API", () => {
         difficulty: 1,
       },
       {
+        kind: "fill_in_blank",
+        prompt: "Dans 12,7 le chiffre des dixièmes est {{1}}.",
+        items: [{ answer: "7" }],
+        // « 7 » est la bonne réponse et « 12 » est en double : ils sont retirés, pas la question.
+        distractors: ["7", "12", " 12 ", "2", 5],
+        difficulty: 1,
+      },
+      { kind: "short_answer", prompt: "Écris 4,5 en lettres.", expectedAnswer: "quatre virgule cinq", difficulty: 1 },
+      {
         kind: "multiple_choice",
         prompt: "Quel est le chiffre des dixièmes dans 42,75 ?",
         choices: [
@@ -1367,11 +1409,13 @@ describe("Marelle Worker API", () => {
         rejectedCount: number;
       }>();
 
-      expect(body.rejectedCount).toBe(2);
+      expect(body.rejectedCount).toBe(3);
       expect(body.questions.map((question) => question.kind)).toEqual([
         "multiple_choice",
         "true_false",
+        "fill_in_blank",
       ]);
+      expect(body.questions[2]).toMatchObject({ distractors: ["12", "2"] });
       expect(body.questions.every((question) => question.status === "draft")).toBe(true);
       expect(body.questions[1]).toMatchObject({
         difficulty: 5,
@@ -1403,7 +1447,7 @@ describe("Marelle Worker API", () => {
       });
       expect(plainResponse.status).toBe(200);
       const plainBody = await plainResponse.json<{ questions: unknown[] }>();
-      expect(plainBody.questions).toHaveLength(2);
+      expect(plainBody.questions).toHaveLength(3);
     } finally {
       fetchSpy.mockRestore();
     }
@@ -1413,6 +1457,122 @@ describe("Marelle Worker API", () => {
       headers: { Cookie: cookie },
     });
     expect(missingThemeResponse.status).toBe(404);
+  });
+
+  it("validates questions in bulk and keeps themes private to administrators", async () => {
+    const register = async (displayName: string) => {
+      const response = await request("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          displayName,
+          email: `lot-${crypto.randomUUID()}@marelle.test`,
+          password: testPassword,
+        }),
+      });
+      const body = await response.json<{ user: { id: string } }>();
+      return { cookie: cookieFrom(response), id: body.user.id };
+    };
+    const admin = await register("Valentine");
+    const student = await register("Louis");
+    await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?1").bind(admin.id).run();
+
+    const themeId = "science-6e-living";
+    const createBlank = async (answer: string, extra: Record<string, unknown> = {}) =>
+      request("/api/admin/questions", {
+        method: "POST",
+        headers: { Cookie: admin.cookie },
+        body: JSON.stringify({
+          themeId,
+          kind: "fill_in_blank",
+          prompt: `Le mot attendu ${answer.length} est {{1}}.`,
+          explanation: "",
+          difficulty: 1,
+          xpReward: 10,
+          status: "draft",
+          items: [{ prompt: "", answer, acceptedAnswers: [] }],
+          ...extra,
+        }),
+      });
+
+    const conflicting = await createBlank("sang", { distractors: ["Sang"] });
+    expect(conflicting.status).toBe(400);
+
+    const questionIds: string[] = [];
+    for (const answer of ["sang", "poumon", "herbivore", "42"]) {
+      const response = await createBlank(answer);
+      expect(response.status).toBe(201);
+      questionIds.push((await response.json<{ question: { id: string } }>()).question.id);
+    }
+
+    const draftsPath = `/api/admin/questions?status=draft&themeId=${themeId}`;
+    const draftsResponse = await request(draftsPath, { headers: { Cookie: admin.cookie } });
+    const drafts = await draftsResponse.json<{ questions: Array<{ id: string }>; total: number }>();
+    expect(drafts.total).toBe(4);
+    expect(drafts.questions.map((question) => question.id).sort()).toEqual([...questionIds].sort());
+
+    const bulk = (cookie: string, body: unknown) =>
+      request("/api/admin/questions", {
+        method: "PATCH",
+        headers: { Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    expect((await bulk(student.cookie, { questionIds, status: "published" })).status).toBe(403);
+    expect((await bulk(admin.cookie, { questionIds: [], status: "published" })).status).toBe(400);
+    expect((await bulk(admin.cookie, { questionIds, status: "validée" })).status).toBe(400);
+    const publishResponse = await bulk(admin.cookie, { questionIds, status: "published" });
+    await expect(publishResponse.json()).resolves.toEqual({ updatedCount: 4 });
+    const emptyDrafts = await request(draftsPath, { headers: { Cookie: admin.cookie } });
+    await expect(emptyDrafts.json()).resolves.toEqual({ questions: [], total: 0 });
+
+    const publicationDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Paris",
+    }).format(new Date());
+    await env.DB.prepare("DELETE FROM daily_challenges WHERE publication_date = ?1")
+      .bind(publicationDate)
+      .run();
+    const challengeResponse = await request("/api/admin/daily-challenges", {
+      method: "POST",
+      headers: { Cookie: admin.cookie },
+      body: JSON.stringify({
+        publicationDate,
+        title: "Marelle des mots",
+        status: "published",
+        questionIds: [questionIds[0], questionIds[3], "q-math-place-value"],
+      }),
+    });
+    expect(challengeResponse.status).toBe(201);
+
+    const challengeFor = async (cookie: string) => {
+      const response = await request("/api/daily-challenge", { headers: { Cookie: cookie } });
+      const body = await response.json<{
+        challenge: { questions: Array<{ themeTitle: string | null; wordBank: string[] }> };
+      }>();
+      return body.challenge.questions;
+    };
+    const studentQuestions = await challengeFor(student.cookie);
+    // Sans mot piège enregistré, la banque puise dans les réponses des autres textes à trous…
+    expect([...studentQuestions[0]!.wordBank].sort()).toEqual(["herbivore", "poumon", "sang"]);
+    // … mais pas dans des mots quand la réponse est un nombre : l’élève écrit alors sa réponse.
+    expect(studentQuestions[1]!.wordBank).toEqual([]);
+    expect(studentQuestions.every((question) => question.themeTitle === null)).toBe(true);
+    const adminQuestions = await challengeFor(admin.cookie);
+    expect(adminQuestions[0]!.themeTitle).toBe("Le vivant et son évolution");
+
+    for (const user of [student, admin]) {
+      await env.DB.prepare(
+        `INSERT INTO user_question_progress (user_id, question_id, status, attempts, last_answered_at)
+         VALUES (?1, ?2, 'review', 1, CURRENT_TIMESTAMP)`,
+      )
+        .bind(user.id, questionIds[0])
+        .run();
+    }
+    const mistakeTheme = async (cookie: string) => {
+      const response = await request("/api/progression", { headers: { Cookie: cookie } });
+      return (await response.json<{ mistakes: Array<{ chapterTitle: string | null }> }>())
+        .mistakes[0]?.chapterTitle;
+    };
+    expect(await mistakeTheme(student.cookie)).toBeNull();
+    expect(await mistakeTheme(admin.cookie)).toBe("Le vivant et son évolution");
   });
 
   it("rejects unknown cross-origin requests", async () => {

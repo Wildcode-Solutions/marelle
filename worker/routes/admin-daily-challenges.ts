@@ -1,22 +1,15 @@
 import { currentAppDate } from "../lib/date";
 import { HttpError, json, readJsonObject } from "../lib/http";
+import type { QuestionKind, StoredQuestionKind } from "../lib/questions";
 
 type DailyChallengeStoredStatus = "draft" | "published";
 type DailyChallengeEffectiveStatus = "draft" | "scheduled" | "active" | "finished";
-type QuestionKind =
-  | "multiple_choice"
-  | "true_false"
-  | "short_answer"
-  | "numeric"
-  | "fill_in_blank"
-  | "ordering"
-  | "matching";
 
 interface ChallengeJoinedRow {
   created_at: string;
   difficulty: number;
   id: string;
-  kind: QuestionKind;
+  kind: StoredQuestionKind;
   participant_count: number;
   position: number;
   prompt: string;
@@ -114,7 +107,10 @@ function challengeInput(body: Record<string, unknown>): DailyChallengeInput {
 async function assertPublishedQuestions(env: Env, questionIds: string[]): Promise<void> {
   const placeholders = questionIds.map((_, index) => `?${index + 1}`).join(", ");
   const { results } = await env.DB.prepare(
-    `SELECT id FROM questions WHERE status = 'published' AND id IN (${placeholders})`,
+    `SELECT id FROM questions
+     WHERE status = 'published'
+       AND COALESCE(response_kind, kind) <> 'short_answer'
+       AND id IN (${placeholders})`,
   )
     .bind(...questionIds)
     .all<{ id: string }>();
@@ -228,7 +224,11 @@ export async function adminDailyQuestionLibrary(
   env: Env,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const conditions = ["q.status = 'published'"];
+  const conditions = [
+    "q.status = 'published'",
+    "c.is_active = 1",
+    "COALESCE(q.response_kind, q.kind) <> 'short_answer'",
+  ];
   const bindings: Array<string | number> = [];
 
   const addFilter = (column: string, value: string | null): void => {
@@ -276,7 +276,7 @@ export async function adminDailyQuestionLibrary(
      JOIN subjects s ON s.id = c.subject_id
      WHERE ${conditions.join(" AND ")}
      ORDER BY s.name, l.position, c.position, q.difficulty, q.created_at
-     LIMIT 300`,
+     LIMIT 1000`,
   );
   const { results } = bindings.length
     ? await statement.bind(...bindings).all<QuestionLibraryRow>()

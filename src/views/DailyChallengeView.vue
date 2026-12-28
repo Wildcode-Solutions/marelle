@@ -2,22 +2,26 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 
+import AppIcon from "@/components/AppIcon.vue";
 import CompletionCelebration from "@/components/CompletionCelebration.vue";
-import HopscotchProgress from "@/components/HopscotchProgress.vue";
-import QuestionExercise from "@/components/QuestionExercise.vue";
+import QuestionExercise from "@/components/exercise/QuestionExercise.vue";
+import MarelleTrack from "@/components/MarelleTrack.vue";
 import { api, ApiError } from "@/services/api";
+import { tileStatesFrom } from "@/services/marelle";
 import type {
   DailyChallenge,
-  DailyChallengeAnswerInput,
   DailyChallengeAnswerResponse,
   DailyChallengeQuestion,
+  QuestionSubmission,
 } from "@/types/domain";
 
 const route = useRoute();
 const challenge = ref<DailyChallenge | null>(null);
 const answers = ref<Record<string, boolean>>({});
 const currentIndex = ref(0);
+const submission = ref<QuestionSubmission | null>(null);
 const feedback = ref<DailyChallengeAnswerResponse["feedback"] | null>(null);
+const continueButton = ref<HTMLButtonElement | null>(null);
 const isLoading = ref(true);
 const isStarting = ref(false);
 const isAnswering = ref(false);
@@ -38,6 +42,24 @@ const currentQuestion = computed<DailyChallengeQuestion | null>(() =>
   challenge.value?.questions[currentIndex.value] ?? null,
 );
 const isCompleted = computed(() => challenge.value?.participation.status === "completed");
+const isPlaying = computed(() => challenge.value?.participation.status === "in_progress");
+const tiles = computed(() =>
+  tileStatesFrom(
+    challenge.value?.questions.map((question) => question.id) ?? [],
+    answers.value,
+    isPlaying.value ? (currentQuestion.value?.id ?? null) : null,
+  ),
+);
+const score = computed(() => challenge.value?.participation.score ?? 0);
+const total = computed(() => challenge.value?.participation.totalQuestions ?? 0);
+const streak = computed(() => challenge.value?.participation.currentStreak ?? 0);
+const teacherComment = computed(() => {
+  const ratio = total.value === 0 ? 0 : score.value / total.value;
+  if (ratio === 1) return "Excellent, sans une faute !";
+  if (ratio >= 0.6) return "Très bon travail !";
+  if (ratio >= 0.4) return "C’est en bonne voie.";
+  return "Relis tes erreurs, ça va venir.";
+});
 
 function messageFrom(error: unknown): string {
   return error instanceof ApiError ? error.message : "Une erreur inattendue est survenue.";
@@ -52,6 +74,7 @@ function initializeProgress(value: DailyChallenge): void {
   );
   currentIndex.value = unansweredIndex >= 0 ? unansweredIndex : Math.max(0, value.questions.length - 1);
   feedback.value = null;
+  submission.value = null;
   questionStartedAt = performance.now();
 }
 
@@ -123,17 +146,27 @@ async function startChallenge(): Promise<void> {
   }
 }
 
-async function submitAnswer(
-  answer: Omit<DailyChallengeAnswerInput, "attemptId" | "questionId" | "responseTimeMs">,
-): Promise<void> {
-  if (!challenge.value?.participation.attemptId || !currentQuestion.value) return;
+function submitForm(): void {
+  if (feedback.value) void continueChallenge();
+  else void submitAnswer();
+}
+
+async function submitAnswer(): Promise<void> {
+  if (
+    isAnswering.value ||
+    !submission.value ||
+    !challenge.value?.participation.attemptId ||
+    !currentQuestion.value
+  ) {
+    return;
+  }
   isAnswering.value = true;
   errorMessage.value = "";
   try {
     const response = await api.dailyChallenge.answer({
       attemptId: challenge.value.participation.attemptId,
       questionId: currentQuestion.value.id,
-      ...answer,
+      ...submission.value,
       responseTimeMs: Math.max(0, Math.round(performance.now() - questionStartedAt)),
     });
     feedback.value = response.feedback;
@@ -141,6 +174,9 @@ async function submitAnswer(
       ...answers.value,
       [currentQuestion.value.id]: response.feedback.isCorrect,
     };
+    if (response.feedback.isCorrect) scheduleAutoContinue();
+    await nextTick();
+    continueButton.value?.focus({ preventScroll: true });
   } catch (error) {
     errorMessage.value = messageFrom(error);
   } finally {
@@ -162,8 +198,9 @@ function scheduleAutoContinue(): void {
   }, AUTO_CONTINUE_DELAY);
 }
 
-function handleExerciseTransitionEntered(): void {
-  if (feedback.value?.isCorrect) scheduleAutoContinue();
+/** Place le lecteur d’écran et le clavier au début de la nouvelle question. */
+function focusQuestion(): void {
+  document.getElementById("exercise-title")?.focus({ preventScroll: true });
 }
 
 async function finishChallenge(): Promise<void> {
@@ -201,7 +238,10 @@ async function continueChallenge(): Promise<void> {
   }
   currentIndex.value = nextIndex;
   feedback.value = null;
+  submission.value = null;
+  errorMessage.value = "";
   questionStartedAt = performance.now();
+  window.scrollTo({ top: 0 });
   await nextTick();
   isAdvancing.value = false;
 }
@@ -222,137 +262,143 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page daily-challenge-page">
+  <div class="play">
     <CompletionCelebration v-if="showCompletionCelebration" />
-    <p v-if="showCompletionCelebration" class="sr-only" role="status">
-      Marelle validée. Bravo, parcours terminé !
-    </p>
 
-    <header class="daily-play-header">
-      <RouterLink to="/" aria-label="Retour à l’accueil">←</RouterLink>
-      <div>
-        <p class="eyebrow">Défi commun</p>
-        <strong>La Marelle du jour</strong>
-      </div>
-      <span aria-hidden="true">▦</span>
+    <header class="play__header">
+      <RouterLink class="icon-btn" to="/" aria-label="Quitter et revenir à l’accueil">
+        <AppIcon name="close" />
+      </RouterLink>
+      <MarelleTrack v-if="isPlaying" :tiles="tiles" />
+      <strong v-else>Marelle du jour</strong>
     </header>
 
-    <div v-if="isLoading" class="daily-play-state" aria-live="polite">
-      <div class="skeleton skeleton--hero"></div>
-      <p>On trace les cases…</p>
+    <div v-if="isLoading" class="play__body" aria-live="polite">
+      <span class="skeleton" style="height: 28px; width: 40%"></span>
+      <span class="skeleton" style="height: 72px"></span>
+      <span v-for="index in 3" :key="index" class="skeleton" style="height: 60px"></span>
+      <span class="sr-only">Chargement de la Marelle</span>
     </div>
 
-    <div v-else-if="errorMessage && !challenge" class="error-state">
-      <span class="error-state__icon" aria-hidden="true">🛠️</span>
-      <h1>Petit contretemps</h1>
+    <div v-else-if="errorMessage && !challenge" class="empty empty--page">
+      <AppIcon name="alert" :size="40" />
+      <h1>La Marelle n’a pas pu s’ouvrir</h1>
       <p>{{ errorMessage }}</p>
-      <button class="primary-button" type="button" @click="loadChallenge">Réessayer</button>
+      <div class="empty__actions">
+        <button class="btn btn--primary" type="button" @click="loadChallenge">Réessayer</button>
+      </div>
     </div>
 
-    <section v-else-if="!challenge" class="daily-play-state daily-play-state--empty">
-      <span aria-hidden="true">☀️</span>
+    <section v-else-if="!challenge" class="empty empty--page">
+      <AppIcon name="calendar" :size="40" />
       <h1>Pas encore de Marelle aujourd’hui</h1>
       <p>Reviens un peu plus tard pour découvrir le défi commun.</p>
-      <RouterLink class="secondary-button" to="/">Retour à l’accueil</RouterLink>
+      <div class="empty__actions">
+        <RouterLink class="btn" to="/">Retour à l’accueil</RouterLink>
+      </div>
     </section>
 
-    <section
-      v-else-if="isCompleted"
-      class="daily-result"
-      :class="{ 'daily-result--celebrating': showCompletionCelebration }"
-      aria-labelledby="daily-result-title"
-    >
-      <div class="daily-result__seal" aria-hidden="true">
-        <span>✓</span>
-        <small>TRAVAIL VALIDÉ</small>
+    <section v-else-if="isCompleted" class="result" aria-labelledby="result-title">
+      <div class="result__sheet seyes">
+        <p class="result__comment hand">{{ teacherComment }}</p>
+        <p class="result__score" :aria-label="`Score : ${score} sur ${total}`">
+          <span aria-hidden="true">{{ displayedScore }}<small>/{{ total }}</small></span>
+        </p>
       </div>
-      <p class="eyebrow">Parcours validé</p>
-      <h1 id="daily-result-title">Bravo, tu as fini !</h1>
-      <strong class="daily-result__score">
-        {{ displayedScore }} <small>/ {{ challenge.participation.totalQuestions }}</small>
-      </strong>
-      <div class="daily-result__answers" aria-label="Résultat de chaque question">
-        <span
-          v-for="(question, index) in challenge.questions"
-          :key="question.id"
-          :class="answers[question.id] ? 'daily-result__answer--correct' : 'daily-result__answer--wrong'"
-          :style="`--answer-index: ${index}`"
-        >{{ answers[question.id] ? "✓" : "×" }}</span>
-      </div>
-      <dl class="daily-result__details">
+      <h1 id="result-title">Marelle terminée</h1>
+      <MarelleTrack :tiles="tiles" size="large" />
+      <dl class="result__facts">
         <div>
           <dt>Temps</dt>
           <dd>{{ durationLabel(challenge.participation.durationSeconds) }}</dd>
         </div>
         <div>
           <dt>Série</dt>
-          <dd>🔥 {{ challenge.participation.currentStreak ?? 0 }} jour{{ (challenge.participation.currentStreak ?? 0) > 1 ? "s" : "" }}</dd>
+          <dd>{{ streak }} jour{{ streak > 1 ? "s" : "" }}</dd>
         </div>
       </dl>
-      <RouterLink class="primary-button" to="/">Continuer</RouterLink>
+      <div class="result__actions">
+        <RouterLink class="btn btn--primary btn--block" to="/">Retour à l’accueil</RouterLink>
+        <RouterLink v-if="score < total" class="btn btn--block" to="/progression#erreurs">
+          Revoir mes erreurs
+        </RouterLink>
+      </div>
     </section>
 
-    <section v-else-if="challenge.participation.status === 'available'" class="daily-intro">
-      <div class="daily-intro__mark" aria-hidden="true">▦</div>
-      <p class="eyebrow">{{ challenge.date }}</p>
+    <section v-else-if="challenge.participation.status === 'available'" class="result">
+      <MarelleTrack :tiles="tiles" size="large" />
       <h1>{{ challenge.title }}</h1>
-      <p>
-        {{ challenge.questionCount }} questions partagées par tous les joueurs aujourd’hui.
-        Une fois terminée, cette Marelle ne pourra pas être rejouée.
+      <p class="muted">
+        {{ challenge.questionCount }} questions, les mêmes pour tous les élèves aujourd’hui.
+        Tu n’as qu’un seul essai.
       </p>
-      <button class="primary-button" type="button" :disabled="isStarting" @click="startChallenge">
-        {{ isStarting ? "Préparation…" : "Commencer la Marelle" }}
-      </button>
+      <p v-if="errorMessage" class="notice notice--error" role="alert">{{ errorMessage }}</p>
+      <div class="result__actions">
+        <button
+          class="btn btn--primary btn--block"
+          type="button"
+          :disabled="isStarting"
+          @click="startChallenge"
+        >
+          {{ isStarting ? "Préparation…" : "Commencer" }}
+        </button>
+      </div>
     </section>
 
-    <template v-else-if="currentQuestion">
-      <HopscotchProgress
-        :answers="answers"
-        :current-index="currentIndex"
-        :questions="challenge.questions"
-      />
+    <form v-else-if="currentQuestion" class="play__form" @submit.prevent="submitForm">
+      <div class="play__body">
+        <Transition name="hop" mode="out-in" appear @after-enter="focusQuestion">
+          <QuestionExercise
+            :key="currentQuestion.id"
+            :question="currentQuestion"
+            :disabled="isAnswering || feedback !== null"
+            :is-correct="feedback?.isCorrect ?? null"
+            @change="submission = $event"
+          />
+        </Transition>
+      </div>
 
-      <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
-
-      <Transition name="exercise-swap" mode="out-in" @after-enter="handleExerciseTransitionEntered">
-        <QuestionExercise
-          v-if="!feedback"
-          :key="currentQuestion.id"
-          :question="currentQuestion"
-          :disabled="isAnswering"
-          @submit="submitAnswer"
-        />
-
-        <section
-          v-else
-          :key="`feedback-${currentQuestion.id}`"
-          class="answer-feedback"
-          :class="feedback.isCorrect ? 'answer-feedback--correct' : 'answer-feedback--wrong'"
-          aria-live="polite"
-        >
-          <span class="answer-feedback__icon" aria-hidden="true">{{ feedback.isCorrect ? "✓" : "×" }}</span>
-          <div>
-            <h2>{{ feedback.isCorrect ? "Bien joué !" : "Pas cette fois." }}</h2>
-            <p v-if="feedback.isCorrect">Bonne réponse. Tu avances d’une case.</p>
-            <template v-else>
-              <p>La bonne réponse était : <strong>{{ feedback.correctAnswer }}</strong></p>
-              <p v-if="feedback.explanation">{{ feedback.explanation }}</p>
+      <footer
+        class="play__footer"
+        :class="feedback && (feedback.isCorrect ? 'play__footer--correct' : 'play__footer--wrong')"
+      >
+        <div class="play__footer-inner">
+          <div class="play__feedback" aria-live="polite">
+            <template v-if="feedback">
+              <p class="play__verdict">
+                <AppIcon :name="feedback.isCorrect ? 'check' : 'close'" :size="22" :stroke="3" />
+                {{ feedback.isCorrect ? "Bien joué, une case de plus !" : "Pas cette fois" }}
+              </p>
+              <template v-if="!feedback.isCorrect">
+                <p>Bonne réponse : <strong>{{ feedback.correctAnswer }}</strong></p>
+                <p v-if="feedback.explanation">{{ feedback.explanation }}</p>
+              </template>
             </template>
+            <p v-if="errorMessage" class="play__error" role="alert">{{ errorMessage }}</p>
           </div>
           <button
-            class="primary-button auto-continue-button"
-            type="button"
-            :disabled="isFinishing || isAdvancing"
-            :aria-label="isAutoContinuePending ? 'Continuer, passage automatique dans 3 secondes' : 'Continuer'"
-            @click="continueChallenge"
+            v-if="!feedback"
+            class="btn btn--primary"
+            type="submit"
+            :disabled="isAnswering || !submission"
           >
-            <span>{{ isFinishing ? "Calcul du résultat…" : "Continuer" }}</span>
-            <span v-if="isAutoContinuePending" class="auto-continue-button__track" aria-hidden="true">
-              <span class="auto-continue-button__fill"></span>
-            </span>
+            {{ isAnswering ? "Vérification…" : "Valider" }}
           </button>
-        </section>
-      </Transition>
-    </template>
+          <button
+            v-else
+            ref="continueButton"
+            class="btn"
+            :class="[
+              feedback.isCorrect ? 'btn--success' : 'btn--wrong',
+              { 'btn--auto': isAutoContinuePending },
+            ]"
+            type="submit"
+            :disabled="isFinishing || isAdvancing"
+          >
+            {{ isFinishing ? "Calcul du résultat…" : "Continuer" }}
+          </button>
+        </div>
+      </footer>
+    </form>
   </div>
 </template>

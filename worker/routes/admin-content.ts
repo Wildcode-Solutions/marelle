@@ -1,14 +1,10 @@
 import { HttpError, json, readJsonObject } from "../lib/http";
+import { normalizeAnswer, parseStringList, type QuestionKind } from "../lib/questions";
 
-type QuestionKind =
-  | "multiple_choice"
-  | "true_false"
-  | "short_answer"
-  | "numeric"
-  | "fill_in_blank"
-  | "ordering"
-  | "matching";
 type QuestionStatus = "draft" | "published" | "archived";
+
+const MAX_DISTRACTORS = 6;
+const DRAFT_PAGE_SIZE = 100;
 
 export interface ThemeRow {
   id: string;
@@ -29,6 +25,10 @@ interface QuestionJoinedRow {
   id: string;
   chapter_id: string;
   chapter_title: string;
+  distractors: string;
+  subject_name: string;
+  subject_icon: string;
+  school_level_label: string;
   kind: QuestionKind;
   prompt: string;
   explanation: string;
@@ -64,6 +64,7 @@ interface QuestionItemInput {
 export interface QuestionInput {
   choices: ChoiceInput[];
   difficulty: number;
+  distractors: string[];
   expectedAnswer: string | null;
   acceptedAnswers: string[];
   numericTolerance: number | null;
@@ -145,6 +146,29 @@ function acceptedAnswerInput(
   return answers;
 }
 
+/** Mots pièges d’un texte à trous : uniques et jamais égaux à une réponse acceptée. */
+function distractorInput(value: unknown, items: QuestionItemInput[]): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_DISTRACTORS) {
+    throw new HttpError(400, `Un texte à trous accepte au maximum ${MAX_DISTRACTORS} mots pièges.`);
+  }
+  const answers = new Set(
+    items.flatMap((item) => [item.answer, ...item.acceptedAnswers]).map(normalizeAnswer),
+  );
+  const seen = new Set<string>();
+  return value.map((word) => {
+    const trimmed = typeof word === "string" ? word.trim() : "";
+    const key = normalizeAnswer(trimmed);
+    if (!trimmed || trimmed.length > 60) throw new HttpError(400, "Un mot piège est invalide.");
+    if (answers.has(key)) {
+      throw new HttpError(400, `« ${trimmed} » est une bonne réponse : ce ne peut pas être un mot piège.`);
+    }
+    if (seen.has(key)) throw new HttpError(400, "Chaque mot piège doit être unique.");
+    seen.add(key);
+    return trimmed;
+  });
+}
+
 function pagination(url: URL): { limit: number; offset: number } {
   const rawLimit = url.searchParams.get("limit");
   const rawOffset = url.searchParams.get("offset");
@@ -224,7 +248,8 @@ export async function themeById(env: Env, themeId: string): Promise<ThemeRow | n
      FROM chapters c
      JOIN subjects s ON s.id = c.subject_id
      JOIN school_levels l ON l.id = c.school_level_id
-     LEFT JOIN questions q ON q.chapter_id = c.id
+     LEFT JOIN questions q
+       ON q.chapter_id = c.id AND COALESCE(q.response_kind, q.kind) <> 'short_answer'
      WHERE c.id = ?1
      GROUP BY c.id`,
   )
@@ -305,7 +330,8 @@ export async function adminThemes(request: Request, env: Env): Promise<Response>
      FROM chapters c
      JOIN subjects s ON s.id = c.subject_id
      JOIN school_levels l ON l.id = c.school_level_id
-     LEFT JOIN questions q ON q.chapter_id = c.id
+     LEFT JOIN questions q
+       ON q.chapter_id = c.id AND COALESCE(q.response_kind, q.kind) <> 'short_answer'
      GROUP BY c.id
      ORDER BY s.name COLLATE NOCASE, l.position, c.position, c.title COLLATE NOCASE
      LIMIT ?1 OFFSET ?2`,
@@ -404,7 +430,6 @@ export function questionInput(body: Record<string, unknown>): QuestionInput {
   const allowedKinds: QuestionKind[] = [
     "multiple_choice",
     "true_false",
-    "short_answer",
     "numeric",
     "fill_in_blank",
     "ordering",
@@ -424,6 +449,7 @@ export function questionInput(body: Record<string, unknown>): QuestionInput {
   }
 
   const common = {
+    distractors: [] as string[],
     themeId,
     prompt,
     explanation,
@@ -432,22 +458,6 @@ export function questionInput(body: Record<string, unknown>): QuestionInput {
     difficulty,
     xpReward,
   };
-
-  if (kind === "short_answer") {
-    const expectedAnswer = requiredString(body, "expectedAnswer");
-    if (!expectedAnswer || expectedAnswer.length > 200) {
-      throw new HttpError(400, "La réponse attendue doit contenir entre 1 et 200 caractères.");
-    }
-    return {
-      ...common,
-      expectedAnswer,
-      acceptedAnswers: acceptedAnswerInput(body.acceptedAnswers, expectedAnswer),
-      numericTolerance: null,
-      answerUnit: null,
-      choices: [],
-      items: [],
-    };
-  }
 
   if (kind === "numeric") {
     const expectedAnswer = requiredString(body, "expectedAnswer").replace(",", ".");
@@ -528,6 +538,7 @@ export function questionInput(body: Record<string, unknown>): QuestionInput {
 
     return {
       ...common,
+      distractors: kind === "fill_in_blank" ? distractorInput(body.distractors, items) : [],
       expectedAnswer: null,
       acceptedAnswers: [],
       numericTolerance: null,
@@ -580,18 +591,6 @@ export function questionInput(body: Record<string, unknown>): QuestionInput {
   };
 }
 
-function acceptedAnswers(value: string | null): string[] {
-  if (!value) return [];
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed)
-      ? parsed.filter((answer): answer is string => typeof answer === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 function questionFromRows(rows: QuestionJoinedRow[]) {
   const first = rows[0];
   if (!first) return null;
@@ -599,11 +598,14 @@ function questionFromRows(rows: QuestionJoinedRow[]) {
     id: first.id,
     themeId: first.chapter_id,
     themeTitle: first.chapter_title,
+    subject: { name: first.subject_name, icon: first.subject_icon },
+    schoolLevelLabel: first.school_level_label,
     kind: first.kind,
     prompt: first.prompt,
     explanation: first.explanation,
     expectedAnswer: first.expected_answer,
-    acceptedAnswers: acceptedAnswers(first.question_accepted_answers),
+    acceptedAnswers: parseStringList(first.question_accepted_answers),
+    distractors: parseStringList(first.distractors),
     numericTolerance: first.numeric_tolerance,
     answerUnit: first.answer_unit,
     difficulty: first.difficulty,
@@ -623,7 +625,7 @@ function questionFromRows(rows: QuestionJoinedRow[]) {
         id: row.item_id as string,
         prompt: row.item_prompt ?? "",
         answer: row.item_answer as string,
-        acceptedAnswers: acceptedAnswers(row.item_accepted_answers),
+        acceptedAnswers: parseStringList(row.item_accepted_answers),
         position: row.item_position ?? 0,
       })),
   };
@@ -641,22 +643,42 @@ function groupQuestions(rows: QuestionJoinedRow[]) {
 
 async function questionRows(
   env: Env,
-  where: "theme" | "question",
-  id: string,
+  where: "theme" | "question" | "drafts",
+  id: string | null,
 ): Promise<QuestionJoinedRow[]> {
-  const condition = where === "theme"
-    ? `q.id IN (
+  const conditions = {
+    theme: `q.id IN (
         SELECT id FROM questions
-        WHERE chapter_id = ?1
+        WHERE chapter_id = ?1 AND COALESCE(response_kind, kind) <> 'short_answer'
         ORDER BY created_at DESC
         LIMIT 100
-      )`
-    : "q.id = ?1";
+      )`,
+    question: "q.id = ?1 AND COALESCE(q.response_kind, q.kind) <> 'short_answer'",
+    // Une page de brouillons à relire, regroupés par thème ; ?1 limite éventuellement à un thème.
+    drafts: `q.id IN (
+        SELECT draft.id
+        FROM questions draft
+        JOIN chapters dc ON dc.id = draft.chapter_id
+        JOIN subjects ds ON ds.id = dc.subject_id
+        WHERE draft.status = 'draft'
+          AND COALESCE(draft.response_kind, draft.kind) <> 'short_answer'
+          AND (?1 IS NULL OR draft.chapter_id = ?1)
+        ORDER BY ds.name COLLATE NOCASE, dc.title COLLATE NOCASE, dc.id, draft.created_at, draft.id
+        LIMIT ${DRAFT_PAGE_SIZE}
+      )`,
+  };
+  const order = where === "drafts"
+    ? "s.name COLLATE NOCASE, c.title COLLATE NOCASE, c.id, q.created_at, q.id"
+    : "q.created_at DESC, q.id";
   const result = await env.DB.prepare(
     `SELECT
       q.id,
       q.chapter_id,
       c.title AS chapter_title,
+      s.name AS subject_name,
+      s.icon AS subject_icon,
+      l.label AS school_level_label,
+      q.distractors,
       COALESCE(q.response_kind, q.kind) AS kind,
       q.prompt,
       q.explanation,
@@ -678,10 +700,12 @@ async function questionRows(
       i.position AS item_position
      FROM questions q
      JOIN chapters c ON c.id = q.chapter_id
+     JOIN subjects s ON s.id = c.subject_id
+     JOIN school_levels l ON l.id = c.school_level_id
      LEFT JOIN answer_choices a ON a.question_id = q.id
      LEFT JOIN question_items i ON i.question_id = q.id
-     WHERE ${condition}
-     ORDER BY q.created_at DESC, COALESCE(a.position, i.position)`,
+     WHERE ${conditions[where]}
+     ORDER BY ${order}, COALESCE(a.position, i.position)`,
   )
     .bind(id)
     .all<QuestionJoinedRow>();
@@ -689,10 +713,60 @@ async function questionRows(
 }
 
 export async function adminQuestions(request: Request, env: Env): Promise<Response> {
-  const themeId = new URL(request.url).searchParams.get("themeId")?.trim();
+  const { searchParams } = new URL(request.url);
+  const themeId = searchParams.get("themeId")?.trim();
+  if (searchParams.get("status") === "draft") return adminDrafts(request, env, themeId || null);
   if (!themeId) throw new HttpError(400, "Le thème est obligatoire.");
   if (!(await themeById(env, themeId))) throw new HttpError(404, "Thème introuvable.");
   return json(request, { questions: groupQuestions(await questionRows(env, "theme", themeId)) });
+}
+
+async function adminDrafts(
+  request: Request,
+  env: Env,
+  themeId: string | null,
+): Promise<Response> {
+  const [rows, total] = await Promise.all([
+    questionRows(env, "drafts", themeId),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS count
+       FROM questions
+       WHERE status = 'draft'
+         AND COALESCE(response_kind, kind) <> 'short_answer'
+         AND (?1 IS NULL OR chapter_id = ?1)`,
+    )
+      .bind(themeId)
+      .first<{ count: number }>(),
+  ]);
+  return json(request, { questions: groupQuestions(rows), total: total?.count ?? 0 });
+}
+
+/** Change le statut de plusieurs questions d’un coup (validation ou archivage par groupe). */
+export async function updateAdminQuestionsStatus(request: Request, env: Env): Promise<Response> {
+  const { questionIds, status } = await readJsonObject(request);
+  if (status !== "draft" && status !== "published" && status !== "archived") {
+    throw new HttpError(400, "Le statut de la question est invalide.");
+  }
+  if (
+    !Array.isArray(questionIds) ||
+    questionIds.length < 1 ||
+    questionIds.length > DRAFT_PAGE_SIZE ||
+    questionIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 100)
+  ) {
+    throw new HttpError(400, `Sélectionne entre 1 et ${DRAFT_PAGE_SIZE} questions.`);
+  }
+
+  // Les identifiants passent dans un seul paramètre JSON : D1 limite le nombre de paramètres liés.
+  const result = await env.DB.prepare(
+    `UPDATE questions
+     SET status = ?1, updated_at = CURRENT_TIMESTAMP
+     WHERE id IN (SELECT value FROM json_each(?2))
+       AND status <> ?1
+       AND COALESCE(response_kind, kind) <> 'short_answer'`,
+  )
+    .bind(status, JSON.stringify(questionIds))
+    .run();
+  return json(request, { updatedCount: result.meta.changes });
 }
 
 async function saveQuestion(
@@ -702,6 +776,7 @@ async function saveQuestion(
   mode: "create" | "update",
 ): Promise<void> {
   if (!(await themeById(env, input.themeId))) throw new HttpError(400, "Le thème est invalide.");
+  // La colonne historique « kind » n’accepte que trois valeurs ; response_kind porte le vrai type.
   const storageKind = input.kind === "multiple_choice" || input.kind === "true_false"
     ? input.kind
     : "short_answer";
@@ -722,8 +797,9 @@ async function saveQuestion(
             answer_unit,
             difficulty,
             xp_reward,
-            status
-          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+            status,
+            distractors
+          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
         ).bind(
           questionId,
           input.themeId,
@@ -738,6 +814,7 @@ async function saveQuestion(
           input.difficulty,
           input.xpReward,
           input.status,
+          JSON.stringify(input.distractors),
         ),
       ]
     : [
@@ -755,8 +832,9 @@ async function saveQuestion(
                difficulty = ?10,
                xp_reward = ?11,
                status = ?12,
+               distractors = ?13,
                updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?13`,
+           WHERE id = ?14`,
         ).bind(
           input.themeId,
           storageKind,
@@ -770,6 +848,7 @@ async function saveQuestion(
           input.difficulty,
           input.xpReward,
           input.status,
+          JSON.stringify(input.distractors),
           questionId,
         ),
         env.DB.prepare("DELETE FROM answer_choices WHERE question_id = ?1").bind(questionId),

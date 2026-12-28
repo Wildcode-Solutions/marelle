@@ -1,13 +1,19 @@
 import { HttpError } from "./http";
 
+/** Types d’exercices que l’on peut créer et publier. */
 export type QuestionKind =
   | "multiple_choice"
   | "true_false"
-  | "short_answer"
   | "numeric"
   | "fill_in_blank"
   | "ordering"
   | "matching";
+
+/**
+ * Les questions libres (« short_answer ») ont été retirées. Elles restent lisibles et corrigeables
+ * pour les Marelles déjà programmées et l’historique des élèves.
+ */
+export type StoredQuestionKind = QuestionKind | "short_answer";
 
 export interface MatchingSubmission {
   answerItemId: string;
@@ -27,7 +33,7 @@ interface QuestionRow {
   accepted_answers: string;
   expected_answer: string | null;
   explanation: string;
-  kind: QuestionKind;
+  kind: StoredQuestionKind;
   numeric_tolerance: number | null;
 }
 
@@ -51,11 +57,12 @@ export interface AnswerEvaluation {
   isCorrect: boolean;
 }
 
-function normalizeAnswer(value: string): string {
+export function normalizeAnswer(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("fr-FR");
 }
 
-function acceptedAnswers(value: string): string[] {
+export function parseStringList(value: string | null): string[] {
+  if (!value) return [];
   try {
     const parsed = JSON.parse(value) as unknown;
     return Array.isArray(parsed)
@@ -182,7 +189,7 @@ export async function evaluateAnswer(
     if (!question.expected_answer || submission.answerText === null) {
       throw new Error(`Question ${questionId} has no expected answer`);
     }
-    const validAnswers = [question.expected_answer, ...acceptedAnswers(question.accepted_answers)];
+    const validAnswers = [question.expected_answer, ...parseStringList(question.accepted_answers)];
     return result(
       validAnswers.some(
         (answer) => normalizeAnswer(submission.answerText!) === normalizeAnswer(answer),
@@ -200,7 +207,7 @@ export async function evaluateAnswer(
     if (!question.expected_answer || submission.answerText === null) {
       throw new Error(`Question ${questionId} has no numeric answer`);
     }
-    const validAnswers = [question.expected_answer, ...acceptedAnswers(question.accepted_answers)];
+    const validAnswers = [question.expected_answer, ...parseStringList(question.accepted_answers)];
     const expectedValues = validAnswers.map((answer) => numericValue(answer, question.answer_unit));
     const submitted = numericValue(submission.answerText, question.answer_unit);
     if (expectedValues.some((answer) => answer === null)) {
@@ -229,13 +236,13 @@ export async function evaluateAnswer(
       throw new HttpError(400, "Tous les blancs doivent recevoir une réponse.");
     }
     const isCorrect = items.every((item, index) => {
-      const accepted = [item.item_answer, ...acceptedAnswers(item.accepted_answers)].map(normalizeAnswer);
+      const accepted = [item.item_answer, ...parseStringList(item.accepted_answers)].map(normalizeAnswer);
       return accepted.includes(normalizeAnswer(submission.blankAnswers![index] ?? ""));
     });
     return result(
       isCorrect,
       items
-        .map((item) => [item.item_answer, ...acceptedAnswers(item.accepted_answers)].join(" ou "))
+        .map((item) => [item.item_answer, ...parseStringList(item.accepted_answers)].join(" ou "))
         .join(" · "),
     );
   }

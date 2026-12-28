@@ -2,6 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import BrandMark from "@/components/BrandMark.vue";
+import MarelleTrack from "@/components/MarelleTrack.vue";
 import { ApiError } from "@/services/api";
 import { auth } from "@/services/auth";
 
@@ -61,30 +63,24 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <div class="auth-page">
-    <section class="auth-card" aria-labelledby="auth-title">
-      <div class="auth-brand" aria-label="Marelle">
-        <span class="brand-mark" aria-hidden="true">M</span>
-        <span class="brand-copy">
-          <span class="brand-name">marelle</span>
-          <small>mon cahier de révisions</small>
-        </span>
-      </div>
+  <div class="auth">
+    <section class="auth__cover seyes" aria-hidden="true">
+      <p class="auth__motto hand">Un petit saut chaque jour.</p>
+      <MarelleTrack :tiles="['correct', 'correct', 'active', 'future', 'future']" size="large" />
+      <p>Cinq questions, trois minutes, et tu avances d’une case à la fois jusqu’au ciel.</p>
+    </section>
 
-      <div class="auth-heading">
-        <p class="eyebrow">Première page du cahier</p>
-        <h1 id="auth-title">{{ isRegister ? "Crée ton compte" : "Heureux de te revoir !" }}</h1>
-        <p>
-          {{
-            isRegister
-              ? "Quelques informations et tu pourras commencer à progresser."
-              : "Connecte-toi pour retrouver ta progression."
-          }}
+    <section class="auth__panel" aria-labelledby="auth-title">
+      <BrandMark />
+      <div>
+        <h1 id="auth-title">{{ isRegister ? "Crée ton compte" : "Content de te revoir" }}</h1>
+        <p class="muted">
+          {{ isRegister ? "Un pseudo, une adresse e-mail, et c’est parti." : "Connecte-toi pour retrouver ta série." }}
         </p>
       </div>
 
       <form class="auth-form" @submit.prevent="submit">
-        <label v-if="isRegister" class="form-field">
+        <label v-if="isRegister" class="field">
           <span>Prénom ou pseudo</span>
           <input
             v-model="displayName"
@@ -97,7 +93,7 @@ async function submit(): Promise<void> {
           />
         </label>
 
-        <label class="form-field">
+        <label class="field">
           <span>Adresse e-mail</span>
           <input
             v-model="email"
@@ -110,7 +106,7 @@ async function submit(): Promise<void> {
           />
         </label>
 
-        <label class="form-field">
+        <label class="field">
           <span>Mot de passe</span>
           <input
             v-model="password"
@@ -124,7 +120,7 @@ async function submit(): Promise<void> {
           />
         </label>
 
-        <label v-if="isRegister" class="form-field">
+        <label v-if="isRegister" class="field">
           <span>Confirme le mot de passe</span>
           <input
             v-model="passwordConfirmation"
@@ -138,16 +134,16 @@ async function submit(): Promise<void> {
           />
         </label>
 
-        <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
+        <p v-if="errorMessage" class="notice notice--error" role="alert">{{ errorMessage }}</p>
 
-        <button class="primary-button auth-submit" type="submit" :disabled="isSubmitting">
+        <button class="btn btn--primary btn--block" type="submit" :disabled="isSubmitting">
           {{ isSubmitting ? "Un instant…" : isRegister ? "Créer mon compte" : "Me connecter" }}
         </button>
       </form>
 
-      <p class="auth-switch">
+      <p class="auth__switch">
         {{ isRegister ? "Tu as déjà un compte ?" : "Tu découvres Marelle ?" }}
-        <RouterLink :to="isRegister ? '/connexion' : '/inscription'">
+        <RouterLink class="link-btn" :to="isRegister ? '/connexion' : '/inscription'">
           {{ isRegister ? "Se connecter" : "Créer un compte" }}
         </RouterLink>
       </p>

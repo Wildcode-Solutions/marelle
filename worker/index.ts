@@ -7,6 +7,7 @@ import {
   createAdminQuestion,
   createAdminTheme,
   updateAdminQuestion,
+  updateAdminQuestionsStatus,
   updateAdminTheme,
 } from "./routes/admin-content";
 import { generateAdminQuestions } from "./routes/admin-ai";
@@ -203,7 +204,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     case "/api/progression": {
       if (request.method !== "GET") return methodNotAllowed(request, ["GET"]);
       const user = await requireSessionUser(request, env);
-      return progression(request, env, user.id);
+      return progression(request, env, user);
     }
 
     case "/api/school-levels":
@@ -220,13 +221,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     case "/api/daily-challenge": {
       if (request.method !== "GET") return methodNotAllowed(request, ["GET"]);
       const user = await requireSessionUser(request, env);
-      return dailyChallenge(request, env, user.id);
+      return dailyChallenge(request, env, user);
     }
 
     case "/api/daily-challenge/start": {
       if (request.method !== "POST") return methodNotAllowed(request, ["POST"]);
       const user = await requireSessionUser(request, env);
-      return startDailyChallenge(request, env, user.id);
+      return startDailyChallenge(request, env, user);
     }
 
     case "/api/daily-challenge/answer": {
@@ -238,7 +239,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     case "/api/daily-challenge/finish": {
       if (request.method !== "POST") return methodNotAllowed(request, ["POST"]);
       const user = await requireSessionUser(request, env);
-      return finishDailyChallenge(request, env, user.id);
+      return finishDailyChallenge(request, env, user);
     }
 
     case "/api/admin/overview":
@@ -289,12 +290,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         : createAdminTheme(request, env);
 
     case "/api/admin/questions":
-      if (request.method !== "GET" && request.method !== "POST") {
-        return methodNotAllowed(request, ["GET", "POST"]);
+      if (!["GET", "POST", "PATCH"].includes(request.method)) {
+        return methodNotAllowed(request, ["GET", "POST", "PATCH"]);
       }
       await requireAdminUser(request, env);
-      return request.method === "GET"
-        ? adminQuestions(request, env)
+      if (request.method === "GET") return adminQuestions(request, env);
+      return request.method === "PATCH"
+        ? updateAdminQuestionsStatus(request, env)
         : createAdminQuestion(request, env);
 
     case "/api/subjects":

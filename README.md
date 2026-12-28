@@ -62,8 +62,10 @@ npm run db:migrate:remote
 ```
 
 La migration `0003_add_authentication.sql` ajoute les mots de passe et les sessions. La migration
-`0008_add_login_analytics.sql` ajoute l’historique des connexions utilisé par l’administration. Il
-faut appliquer les migrations sur la base distante avant de déployer la version correspondante.
+`0008_add_login_analytics.sql` ajoute l’historique des connexions utilisé par l’administration. La
+migration `0010_retire_free_answers_and_add_distractors.sql` archive les questions libres et ajoute
+les mots pièges des textes à trous. Il faut appliquer les migrations sur la base distante avant de
+déployer la version correspondante.
 
 ## Espace administrateur
 
@@ -84,16 +86,29 @@ npx wrangler d1 execute marelle-db --remote \
   --command "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com'"
 ```
 
-L’onglet **Comptes** permet ensuite de modifier les profils, de nommer d’autres administrateurs et
-de consulter le nombre et la dernière connexion de chaque compte. La vue d’ensemble affiche les
-volumes de connexion et les événements récents. L’onglet **Ligues** regroupe la participation, les
-XP, les groupes, la répartition et les résultats historiques. L’onglet **Contenu** sert de studio
-pédagogique : création et édition des thèmes, QCM de 2 à 6 réponses, exercices vrai/faux et réponses
-libres. Une question peut rester en brouillon, être publiée ou être archivée.
+L’administration est découpée en onglets :
+
+- **Vue d’ensemble** : ce qui reste à faire (brouillons à relire, Marelles à programmer), les
+  volumes et les connexions récentes.
+- **À valider** : tous les brouillons avec leur correction, regroupés par thème. On coche une
+  question, un thème ou toute la page, puis on valide ou on archive d’un coup.
+- **Marelles** : l’agenda des Marelles du jour. **Tirer au sort** compose une Marelle de cinq
+  questions publiées : il respecte les filtres choisis, varie les matières et les types d’exercice,
+  et évite les questions déjà jouées.
+- **Questions** : les thèmes et leurs questions. Un thème désactivé ne propose plus ses questions
+  pour les Marelles. Le nom des thèmes n’est envoyé qu’aux administrateurs.
+- **Comptes**, **Matières** et **Ligues** : profils et droits, catalogue, participation.
+
+Types d’exercice : QCM de 2 à 6 réponses, vrai ou faux, calcul, texte à trous, mise en ordre et
+association. Une question peut rester en brouillon, être publiée ou être archivée.
+
+Dans un texte à trous, l’élève place des mots-étiquettes. La banque mélange les bonnes réponses et
+les **mots pièges** de la question ; s’il n’y en a pas, Marelle en emprunte aux autres textes à trous
+publiés de la même matière et du même niveau. Sans assez de mots, l’élève écrit ses réponses.
 
 ## Génération de questions par IA (Mistral)
 
-Dans l’onglet **Contenu** de l’administration, le bouton **✨ Magie** d’un thème demande à Mistral
+Dans l’onglet **Questions** de l’administration, le bouton **Générer** d’un thème demande à Mistral
 10 questions variées sur ce thème. L’administrateur choisit celles à garder ; elles sont ajoutées en
 brouillon et passent par la même validation que les questions saisies à la main.
 
@@ -165,7 +180,8 @@ rafraîchissement. Aucun proxy vers un port Node n’est nécessaire.
 | `GET`, `POST` | `/api/admin/themes` | Liste ou crée les thèmes pédagogiques |
 | `PATCH` | `/api/admin/themes/:id` | Modifie un thème |
 | `POST` | `/api/admin/themes/:id/generate-questions` | Propose 10 questions générées par Mistral (non enregistrées) |
-| `GET`, `POST` | `/api/admin/questions` | Liste ou crée les questions d’un thème |
+| `GET`, `POST` | `/api/admin/questions` | Liste ou crée les questions d’un thème (`status=draft` : brouillons de tous les thèmes) |
+| `PATCH` | `/api/admin/questions` | Change le statut de 1 à 100 questions à la fois |
 | `PATCH` | `/api/admin/questions/:id` | Modifie une question et ses réponses |
 | `GET` | `/api/subjects?level=6e` | Liste les matières d’un niveau |
 
@@ -182,6 +198,14 @@ npx wrangler deploy --dry-run
 
 Les tests appliquent les migrations dans une base D1 locale isolée et ne modifient jamais la base
 distante.
+
+## Interface
+
+Les styles sont dans `src/styles/`, un fichier par rôle : `tokens.css` (couleurs, papier, polices),
+`base.css`, `ui.css` (boutons, champs, fenêtres), `shell.css` (navigation), puis `student.css`,
+`play.css` et `admin.css`. Les couleurs suivent le stylo quatre couleurs : bleu pour agir, vert pour
+juste, rouge pour corriger, noir pour lire. Les polices Lexend et Playwrite FR Moderne sont servies
+par l’application.
 
 ## Arborescence
 

@@ -1,0 +1,62 @@
+/*
+ * Le stylo quatre couleurs : chaque encre a un seul rôle.
+ *   bleu  → agir (boutons, liens, sélection)
+ *   vert  → juste
+ *   rouge → corriger, supprimer
+ *   noir  → lire
+ * Le surligneur jaune attire l’œil sur ce qui est en cours, sans jamais porter une information seul.
+ */
+:root {
+  color-scheme: light;
+
+  --blue: #2546d2;
+  --blue-edge: #182f96;
+  --blue-mid: #b7c3f7;
+  --blue-soft: #e9edfd;
+
+  --green: #178050;
+  --green-edge: #0e5535;
+  --green-mid: #a5d9c0;
+  --green-soft: #e2f4eb;
+
+  --red: #d02f40;
+  --red-edge: #931c2a;
+  --red-mid: #f3b4bb;
+  --red-soft: #fdebed;
+
+  --ink: #191d33;
+  --ink-soft: #565c78;
+
+  --highlight: #ffe04a;
+  --highlight-edge: #c79f00;
+  --highlight-soft: #fff7cf;
+
+  /* Papier */
+  --desk: #f4f5fb;
+  --paper: #ffffff;
+  --line: #dde0f0;
+  --line-strong: #bcc3e0;
+  --seyes-strong: #dcdef5;
+  --seyes-fine: #f1f2fb;
+  --margin-line: #f0a3ad;
+  /* Côté d’un grand carreau ; les textes posés dessus prennent cette hauteur de ligne. */
+  --seyes-unit: 32px;
+
+  --radius-s: 8px;
+  --radius-m: 12px;
+  --radius-l: 18px;
+
+  --font-ui: "Lexend Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-hand: "Playwrite FR Moderne Variable", "Lexend Variable", cursive;
+
+  --nav-height: 64px;
+  --sidebar-width: 236px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  --z-nav: 10;
+  --z-overlay: 100;
+  --z-toast: 200;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
