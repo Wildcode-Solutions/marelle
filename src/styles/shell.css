@@ -110,8 +110,14 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   color: var(--blue);
+}
+
+.brand__mark {
+  display: block;
+  flex: none;
+  filter: drop-shadow(0 2px 4px rgba(20, 43, 80, 0.16));
 }
 
 .brand__name {
