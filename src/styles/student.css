@@ -678,18 +678,17 @@
   color: var(--ink);
 }
 
-.auth-provider__google,
-.auth-provider__apple {
-  font-size: 1.2rem;
-  font-weight: 700;
+.auth-provider__icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
 }
 
-.auth-provider__google {
-  color: #4285f4;
-}
-
-.auth-provider__apple {
-  font-size: 0.95rem;
+.auth-provider__icon--apple {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
 }
 
 .auth__switch {
