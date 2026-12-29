@@ -5,6 +5,7 @@
   "lang": "fr",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f4f5fb",
   "theme_color": "#f4f5fb",
   "icons": [
