@@ -42,6 +42,10 @@ async function register(input: RegisterInput): Promise<void> {
   currentUser.value = (await api.auth.register(input)).user;
 }
 
+async function loginWithAppCode(input: { code: string; verifier: string }): Promise<void> {
+  currentUser.value = (await api.auth.exchangeOAuth(input)).user;
+}
+
 async function updateProfile(input: UpdateProfileInput): Promise<void> {
   currentUser.value = (await api.auth.updateProfile(input)).user;
 }
@@ -67,6 +71,7 @@ export const auth = {
   isAuthenticated: computed(() => currentUser.value !== null),
   isInitializing: readonly(isInitializing),
   login,
+  loginWithAppCode,
   logout,
   register,
   updatePassword,

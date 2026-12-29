@@ -1626,6 +1626,74 @@ describe("Marelle Worker API", () => {
     expect(await mistakeTheme(admin.cookie)).toBe("Le vivant et son évolution");
   });
 
+  it("hands a Google or Apple sign-in back to the mobile app through a single-use code", async () => {
+    Object.assign(env, {
+      GOOGLE_CLIENT_ID: "test-google",
+      GOOGLE_CLIENT_SECRET: "test-secret",
+      APPLE_CLIENT_ID: "test-apple",
+      APPLE_CLIENT_SECRET: "test-secret",
+    });
+    const sha256 = async (value: string) =>
+      Array.from(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))),
+        (byte) => byte.toString(16).padStart(2, "0"),
+      ).join("");
+    const verifier = "ab".repeat(32);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      Response.json(
+        String(input).includes("userinfo")
+          ? { sub: "google-app", email: "app@marelle.test", email_verified: true, name: "Camille" }
+          : { access_token: "token" },
+      ),
+    );
+
+    const startResponse = await request(
+      `/api/auth/oauth/google?app_challenge=${await sha256(verifier)}`,
+      { redirect: "manual" },
+    );
+    const state = new URL(startResponse.headers.get("Location")!).searchParams.get("state")!;
+    const stateCookie = startResponse.headers.get("Set-Cookie")!.split(";", 1)[0]!;
+    const callbackResponse = await request(
+      `/api/auth/oauth/google/callback?code=abc&state=${state}`,
+      { headers: { Cookie: stateCookie }, redirect: "manual" },
+    );
+    fetchMock.mockRestore();
+
+    const location = callbackResponse.headers.get("Location")!;
+    expect(location).toMatch(/^fr\.marelle\.app:\/\/oauth\?code=[0-9a-f]{64}$/);
+    expect(callbackResponse.headers.get("Set-Cookie")).not.toContain("marelle_session=");
+
+    const code = location.split("code=")[1]!;
+    const exchange = (usedVerifier: string) =>
+      request("/api/auth/oauth/exchange", {
+        method: "POST",
+        body: JSON.stringify({ code, verifier: usedVerifier }),
+      });
+    expect((await exchange("cd".repeat(32))).status).toBe(401);
+    const exchanged = await exchange(verifier);
+    expect(exchanged.status).toBe(200);
+    const cookie = cookieFrom(exchanged);
+    await expect(exchanged.json()).resolves.toMatchObject({ user: { email: "app@marelle.test" } });
+    expect((await request("/api/auth/me", { headers: { Cookie: cookie } })).status).toBe(200);
+    expect((await exchange(verifier)).status).toBe(401);
+
+    // Apple : réponse par formulaire, depuis son domaine, avec un cookie qui doit suivre.
+    const appleStart = await request("/api/auth/oauth/apple", { redirect: "manual" });
+    expect(appleStart.headers.get("Location")).toContain("response_mode=form_post");
+    expect(appleStart.headers.get("Set-Cookie")).toContain("SameSite=None");
+    const appleReturn = await request("/api/auth/oauth/apple/callback", {
+      method: "POST",
+      headers: {
+        Origin: "https://appleid.apple.com",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "error=user_cancelled_authorize",
+      redirect: "manual",
+    });
+    expect(appleReturn.status).toBe(302);
+    expect(appleReturn.headers.get("Location")).toContain("oauth=error");
+  });
+
   it("rejects unknown cross-origin requests", async () => {
     const response = await request("/api/auth/login", {
       method: "POST",

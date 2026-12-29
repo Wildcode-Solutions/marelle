@@ -57,7 +57,7 @@ import {
   adminProcessLeagues,
 } from "./routes/admin-leagues";
 import { currentLeagueWeek, processLeagueWeek } from "./lib/league";
-import { oauthCallback, oauthStart } from "./routes/oauth";
+import { oauthCallback, oauthExchange, oauthStart } from "./routes/oauth";
 
 function methodNotAllowed(request: Request, methods: string[]): Response {
   return json(request, { error: "Method not allowed" }, {
@@ -97,7 +97,11 @@ async function recordLastRequestSafely(request: Request, env: Env): Promise<void
 
 async function handleRequest(request: Request, env: Env): Promise<Response> {
   if (request.method === "OPTIONS") return preflight(request, env.ALLOWED_ORIGINS);
-  assertAllowedOrigin(request, env.ALLOWED_ORIGINS);
+  // Apple envoie son formulaire de retour depuis son propre domaine ; l’état signé par cookie
+  // protège cette route à la place du contrôle d’origine.
+  const isAppleReturn = request.method === "POST" &&
+    new URL(request.url).pathname === "/api/auth/oauth/apple/callback";
+  if (!isAppleReturn) assertAllowedOrigin(request, env.ALLOWED_ORIGINS);
   await recordLastRequestSafely(request, env);
 
   const { pathname } = new URL(request.url);
@@ -108,7 +112,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   }
   const oauthCallbackMatch = pathname.match(/^\/api\/auth\/oauth\/(google|apple)\/callback$/);
   if (oauthCallbackMatch) {
-    if (request.method !== "GET") return methodNotAllowed(request, ["GET"]);
+    const allowed = oauthCallbackMatch[1] === "apple" ? "POST" : "GET";
+    if (request.method !== allowed) return methodNotAllowed(request, [allowed]);
     return oauthCallback(request, env, oauthCallbackMatch[1] as "google" | "apple");
   }
   const adminUserId = pathIdentifier(pathname, "/api/admin/users/");
@@ -168,6 +173,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     case "/api/auth/register":
       return request.method === "POST"
         ? register(request, env)
+        : methodNotAllowed(request, ["POST"]);
+
+    case "/api/auth/oauth/exchange":
+      return request.method === "POST"
+        ? oauthExchange(request, env)
         : methodNotAllowed(request, ["POST"]);
 
     case "/api/auth/login":

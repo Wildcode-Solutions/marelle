@@ -193,6 +193,8 @@ export const api = {
     login: (input: LoginInput) => postJson<AuthResponse>("/api/auth/login", input),
     register: (input: RegisterInput) => postJson<AuthResponse>("/api/auth/register", input),
     logout: () => postJson<{ success: true }>("/api/auth/logout"),
+    exchangeOAuth: (input: { code: string; verifier: string }) =>
+      postJson<AuthResponse>("/api/auth/oauth/exchange", input),
     updateProfile: (input: UpdateProfileInput) =>
       patchJson<AuthResponse>("/api/auth/me", input),
     updatePassword: (input: UpdatePasswordInput) =>

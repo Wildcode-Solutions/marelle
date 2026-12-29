@@ -4,7 +4,8 @@ import {
   sessionInsertStatement,
   type AuthUser,
 } from "../lib/auth";
-import { HttpError } from "../lib/http";
+import { createSessionToken, hashSessionToken } from "../lib/crypto";
+import { HttpError, json, readJsonObject } from "../lib/http";
 
 type Provider = "google" | "apple";
 type OAuthEnv = Env & {
@@ -34,6 +35,10 @@ interface UserRow {
 
 const STATE_COOKIE = "marelle_oauth_state";
 const STATE_TTL = 600;
+/** Schéma d’adresse par lequel la fenêtre de connexion iOS rend la main à l’application. */
+const APP_REDIRECT = "fr.marelle.app://oauth";
+const APP_CODE_TTL = 120;
+const HEX_64 = /^[0-9a-f]{64}$/;
 const GOOGLE_REDIRECT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO = "https://openidconnect.googleapis.com/v1/userinfo";
@@ -56,14 +61,12 @@ function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function setStateCookie(request: Request, state: string): string {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${STATE_COOKIE}=${state}; Path=/api/auth/oauth; HttpOnly; SameSite=Lax; Max-Age=${STATE_TTL}${secure}`;
-}
-
-function clearStateCookie(request: Request): string {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${STATE_COOKIE}=; Path=/api/auth/oauth; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+// Apple répond par un formulaire envoyé depuis son domaine : avec SameSite=Lax, le navigateur
+// ne joindrait pas le cookie.
+function stateCookie(request: Request, provider: Provider, value: string, maxAge: number): string {
+  const isSecure = new URL(request.url).protocol === "https:";
+  const sameSite = provider === "apple" && isSecure ? "None" : "Lax";
+  return `${STATE_COOKIE}=${value}; Path=/api/auth/oauth; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAge}${isSecure ? "; Secure" : ""}`;
 }
 
 function providerConfig(env: OAuthEnv, provider: Provider): { clientId: string; clientSecret: string } {
@@ -84,14 +87,20 @@ function callbackUrl(request: Request, rawEnv: Env, provider: Provider): string 
 export function oauthStart(request: Request, rawEnv: Env, provider: Provider): Response {
   const { clientId } = providerConfig(rawEnv as OAuthEnv, provider);
   const state = randomState();
+  // Présent quand la demande vient de l’application : seul le détenteur du secret correspondant
+  // pourra échanger le code contre une session.
+  const challenge = new URL(request.url).searchParams.get("app_challenge");
+  if (challenge !== null && !HEX_64.test(challenge)) {
+    throw new HttpError(400, "La demande de connexion est invalide.");
+  }
   const url = new URL(provider === "google" ? GOOGLE_REDIRECT : APPLE_REDIRECT);
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", callbackUrl(request, rawEnv, provider));
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", provider === "google" ? "openid email profile" : "name email");
   url.searchParams.set("state", state);
-  if (provider === "apple") url.searchParams.set("response_mode", "query");
-  const headers = new Headers({ Location: url.toString(), "Set-Cookie": setStateCookie(request, state), "Cache-Control": "no-store" });
+  if (provider === "apple") url.searchParams.set("response_mode", "form_post");
+  const headers = new Headers({ Location: url.toString(), "Set-Cookie": stateCookie(request, provider, challenge ? `${state}.${challenge}` : state, STATE_TTL), "Cache-Control": "no-store" });
   return new Response(null, { status: 302, headers });
 }
 
@@ -238,38 +247,87 @@ function appRedirect(request: Request, env: OAuthEnv, result: "success" | "error
 
 export async function oauthCallback(request: Request, rawEnv: Env, provider: Provider): Promise<Response> {
   const env = rawEnv as OAuthEnv;
-  const url = new URL(request.url);
-  const state = url.searchParams.get("state");
-  const expectedState = readCookie(request, STATE_COOKIE);
-  const code = url.searchParams.get("code");
-  const clearCookie = clearStateCookie(request);
-  if (!state || !expectedState || state !== expectedState || !code || url.searchParams.has("error")) {
-    return Response.redirect(appRedirect(request, env, "error"), 302);
+  const params = request.method === "POST"
+    ? new URLSearchParams(new TextDecoder().decode(await request.arrayBuffer()))
+    : new URL(request.url).searchParams;
+  const state = params.get("state");
+  const [expectedState, challenge] = readCookie(request, STATE_COOKIE)?.split(".") ?? [];
+  const code = params.get("code");
+  const clearCookie = stateCookie(request, provider, "", 0);
+  const failure = () => new Response(null, {
+    status: 302,
+    headers: {
+      Location: challenge ? `${APP_REDIRECT}?error=1` : appRedirect(request, env, "error"),
+      "Cache-Control": "no-store",
+      "Set-Cookie": clearCookie,
+    },
+  });
+  if (!state || !expectedState || state !== expectedState || !code || params.has("error")) {
+    return failure();
   }
   try {
     const identity = await getProviderIdentity(request, provider, env, code);
     if (identity.email && !identity.email.includes("@")) throw new HttpError(401, "Le fournisseur n’a pas fourni d’adresse e-mail valide.");
     const { user, created } = await getOrCreateUser(env, provider, identity);
-    const session = await createSession(request, user.id);
-    await env.DB.batch([
-      sessionInsertStatement(env, session),
-      loginEventInsertStatement(env, session, created ? "registration" : "login"),
-      env.DB.prepare("UPDATE users SET last_request_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1").bind(user.id),
-    ]);
-    const headers = new Headers({
-      Location: appRedirect(request, env, "success"),
-      "Cache-Control": "no-store",
-    });
+    const headers = new Headers({ "Cache-Control": "no-store" });
     headers.append("Set-Cookie", clearCookie);
-    headers.append("Set-Cookie", session.cookie);
+
+    if (challenge) {
+      const appCode = createSessionToken();
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM oauth_app_codes WHERE expires_at <= unixepoch()"),
+        env.DB.prepare(
+          `INSERT INTO oauth_app_codes (code_hash, challenge, user_id, is_registration, expires_at)
+           VALUES (?1, ?2, ?3, ?4, unixepoch() + ?5)`,
+        ).bind(await hashSessionToken(appCode), challenge, user.id, created ? 1 : 0, APP_CODE_TTL),
+      ]);
+      headers.set("Location", `${APP_REDIRECT}?code=${appCode}`);
+    } else {
+      const session = await openSession(request, env, user.id, created);
+      headers.set("Location", appRedirect(request, env, "success"));
+      headers.append("Set-Cookie", session.cookie);
+    }
     return new Response(null, { status: 302, headers });
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
-    const headers = new Headers({
-      Location: appRedirect(request, env, "error"),
-      "Cache-Control": "no-store",
-      "Set-Cookie": clearCookie,
-    });
-    return new Response(null, { status: 302, headers });
+    return failure();
   }
+}
+
+async function openSession(request: Request, env: Env, userId: string, created: boolean) {
+  const session = await createSession(request, userId);
+  await env.DB.batch([
+    sessionInsertStatement(env, session),
+    loginEventInsertStatement(env, session, created ? "registration" : "login"),
+    env.DB.prepare("UPDATE users SET last_request_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1").bind(userId),
+  ]);
+  return session;
+}
+
+/** L’application échange son code à usage unique contre une session. */
+export async function oauthExchange(request: Request, env: Env): Promise<Response> {
+  const { code, verifier } = await readJsonObject(request);
+  if (typeof code !== "string" || !HEX_64.test(code) || typeof verifier !== "string" || !HEX_64.test(verifier)) {
+    throw new HttpError(400, "La demande de connexion est invalide.");
+  }
+
+  const entry = await env.DB.prepare(
+    `DELETE FROM oauth_app_codes
+     WHERE code_hash = ?1 AND challenge = ?2 AND expires_at > unixepoch()
+     RETURNING user_id, is_registration`,
+  )
+    .bind(await hashSessionToken(code), await hashSessionToken(verifier))
+    .first<{ user_id: string; is_registration: number }>();
+  if (!entry) throw new HttpError(401, "La connexion a expiré. Recommence.");
+
+  const user = await env.DB.prepare(
+    `SELECT u.id, u.email, u.role, u.display_name, u.avatar_emoji, u.profile_color,
+      u.school_level_id, l.label AS school_level_label
+     FROM users u JOIN school_levels l ON l.id = u.school_level_id
+     WHERE u.id = ?1`,
+  ).bind(entry.user_id).first<UserRow>();
+  if (!user) throw new HttpError(401, "Ce compte n’existe plus.");
+
+  const session = await openSession(request, env, user.id, entry.is_registration === 1);
+  return json(request, { user: publicUser(user) }, { headers: { "Set-Cookie": session.cookie } });
 }
