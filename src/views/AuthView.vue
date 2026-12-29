@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import BrandMark from "@/components/BrandMark.vue";
 import MarelleTrack from "@/components/MarelleTrack.vue";
-import { ApiError } from "@/services/api";
+import { API_BASE_URL, ApiError } from "@/services/api";
 import { auth } from "@/services/auth";
 
 const route = useRoute();
@@ -16,6 +16,11 @@ const password = ref("");
 const passwordConfirmation = ref("");
 const errorMessage = ref("");
 const isSubmitting = ref(false);
+const oauthError = computed(() => route.query.oauth === "error");
+
+function startOAuth(provider: "google" | "apple"): void {
+  window.location.assign(`${API_BASE_URL}/api/auth/oauth/${provider}`);
+}
 
 watch(isRegister, () => {
   errorMessage.value = "";
@@ -140,6 +145,21 @@ async function submit(): Promise<void> {
           {{ isSubmitting ? "Un instant…" : isRegister ? "Créer mon compte" : "Me connecter" }}
         </button>
       </form>
+
+      <div class="auth-providers" aria-label="Autres moyens de connexion">
+        <p>ou continuer avec</p>
+        <p v-if="oauthError" class="notice notice--error" role="alert">
+          La connexion a échoué. Réessaie ou connecte-toi avec ton adresse e-mail.
+        </p>
+        <button class="btn auth-provider" type="button" @click="startOAuth('google')">
+          <span class="auth-provider__google" aria-hidden="true">G</span>
+          Continuer avec Google
+        </button>
+        <button class="btn auth-provider" type="button" @click="startOAuth('apple')">
+          <span class="auth-provider__apple" aria-hidden="true">A</span>
+          Continuer avec Apple
+        </button>
+      </div>
 
       <p class="auth__switch">
         {{ isRegister ? "Tu as déjà un compte ?" : "Tu découvres Marelle ?" }}

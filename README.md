@@ -138,6 +138,30 @@ npm run deploy
 `npm run deploy` vérifie les types, compile le front puis publie le Worker et ses assets. La base D1
 n’est jamais supprimée par cette commande.
 
+### Connexion Google et Apple
+
+Les boutons de connexion sociale passent par le Worker et créent une session Marelle normale.
+Avant de les utiliser en production :
+
+1. Créer un client OAuth Web Google et déclarer l’URI de redirection
+   `https://marelle.wildcode-solutions.com/api/auth/oauth/google/callback`.
+2. Créer un identifiant de service Apple et déclarer
+   `https://marelle.wildcode-solutions.com/api/auth/oauth/apple/callback`. Configurer Sign in with
+   Apple et générer un `client_secret` JWT Apple valide.
+3. Enregistrer les secrets dans Cloudflare Workers → Settings → Variables and Secrets :
+   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APPLE_CLIENT_ID`, `APPLE_CLIENT_SECRET`.
+   Les deux identifiants client ne sont pas secrets, mais peuvent être ajoutés au même endroit.
+4. Appliquer la migration puis déployer le Worker :
+
+```bash
+npm run db:migrate:remote
+npm run deploy
+```
+
+Google et Apple associent automatiquement une identité à un compte existant seulement après
+validation de l’adresse e-mail par le fournisseur. Apple peut masquer cette adresse avec son relais
+privé. Le `client_secret` Apple expire : il faut le renouveler avant son expiration.
+
 ## Garder le front sur un VPS
 
 Le VPS ne sert alors que les fichiers statiques : PM2 n’est pas utile.
@@ -160,14 +184,16 @@ npm run build
 ```
 
 Nginx doit utiliser `try_files $uri $uri/ /index.html;` pour que Vue Router fonctionne au
-rafraîchissement. Aucun proxy vers un port Node n’est nécessaire.
+rafraîchissement. Aucun proxy vers un port Node n’est nécessaire. Pour l’API OAuth, Nginx doit
+transmettre `/api/` au Worker Cloudflare tout en gardant le nom d’hôte public dans l’en-tête
+`Host`, afin que les URL de retour Google et Apple restent sur `marelle.wildcode-solutions.com`.
 
 ### Déploiement automatique du front
 
 Le workflow GitHub Actions `CI` peut publier automatiquement `dist/` sur le VPS après chaque push
 sur `main` et seulement si les tests et la compilation réussissent. Il synchronise les fichiers
-vers `/var/www/projects/marelle/dist/` ; Nginx continue de servir ce dossier et de transmettre
-`/api` au Worker Cloudflare.
+vers `/var/www/projects/marelle/dist/`. La configuration de proxy API est dans
+[`deploy/nginx-marelle-api.conf`](deploy/nginx-marelle-api.conf).
 
 Configurer ces secrets dans **Settings → Secrets and variables → Actions** du dépôt GitHub :
 

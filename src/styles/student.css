@@ -654,6 +654,44 @@
   gap: 16px;
 }
 
+.auth-providers {
+  display: grid;
+  gap: 10px;
+}
+
+.auth-providers > p:first-child {
+  margin: 0;
+  color: var(--ink-soft);
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.auth-provider {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.auth-provider__google,
+.auth-provider__apple {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.auth-provider__google {
+  color: #4285f4;
+}
+
+.auth-provider__apple {
+  font-size: 0.95rem;
+}
+
 .auth__switch {
   display: flex;
   flex-wrap: wrap;

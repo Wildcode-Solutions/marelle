@@ -5,7 +5,8 @@
   "compatibility_date": "2026-08-18",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "ALLOWED_ORIGINS": "https://marelle.wildcode-solutions.com"
+    "ALLOWED_ORIGINS": "https://marelle.wildcode-solutions.com",
+    "OAUTH_APP_URL": "https://marelle.wildcode-solutions.com"
   },
   "assets": {
     "directory": "./dist",
