@@ -11,3 +11,18 @@ export function currentAppDate(now = new Date()): string {
 
   return `${values.year}-${values.month}-${values.day}`;
 }
+
+/**
+ * La série enregistrée n’est remise à 1 qu’à la Marelle suivante : après un jour manqué, il faut
+ * l’afficher à 0.
+ */
+export function liveStreak(
+  storedStreak: number,
+  lastActivityOn: string | null,
+  today = currentAppDate(),
+): number {
+  if (!lastActivityOn) return 0;
+  const yesterday = new Date(`${today}T00:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  return lastActivityOn >= yesterday.toISOString().slice(0, 10) ? storedStreak : 0;
+}

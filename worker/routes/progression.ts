@@ -1,5 +1,6 @@
 import { currentAppDate } from "../lib/date";
 import { json } from "../lib/http";
+import { reviewQueue } from "./review";
 
 interface ActivityRow {
   activity_date: string;
@@ -223,8 +224,11 @@ export async function progression(
     throw new Error("Unexpected progression query result");
   }
 
+  const queue = await reviewQueue(env, userId);
+
   return json(request, {
     today,
+    review: { due: queue.due.length, waiting: queue.waitingCount },
     activity: activity.map((day) => ({
       date: day.activity_date,
       earnedXp: day.earned_xp,

@@ -6,6 +6,7 @@ import BrandMark from "@/components/BrandMark.vue";
 import MarelleTrack from "@/components/MarelleTrack.vue";
 import { api } from "@/services/api";
 import { tileStates } from "@/services/marelle";
+import { syncWidget } from "@/services/widget";
 import type { DailyChallenge, DashboardData, LeagueSummary } from "@/types/domain";
 
 const XP_PER_LEVEL = 100;
@@ -56,6 +57,7 @@ async function loadDashboard(): Promise<void> {
     dashboard.value = dashboardResponse;
     challenge.value = challengeResponse.challenge;
     league.value = leagueResponse?.league ?? null;
+    syncWidget(dashboardResponse, challengeResponse.challenge);
   } catch {
     errorMessage.value = "Vérifie ta connexion, puis réessaie.";
   } finally {

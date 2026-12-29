@@ -333,6 +333,14 @@ onMounted(loadProgression);
             <h2 id="mistakes-title">Mes erreurs à revoir</h2>
             <span v-if="progression.mistakes.length" class="pill pill--red">{{ progression.mistakes.length }}</span>
           </div>
+          <div v-if="progression.review?.due" class="section">
+            <RouterLink class="btn btn--primary btn--block" :to="{ name: 'review' }">
+              M’entraîner ({{ progression.review.due }})
+            </RouterLink>
+          </div>
+          <p v-else-if="progression.review?.waiting" class="muted">
+            L’entraînement s’ouvrira le lendemain de tes erreurs.
+          </p>
           <ul v-if="progression.mistakes.length" class="mistakes">
             <li v-for="mistake in progression.mistakes" :key="mistake.questionId">
               <p class="mistakes__subject">

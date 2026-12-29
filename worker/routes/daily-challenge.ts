@@ -23,7 +23,7 @@ interface ChallengeRow {
   title: string;
 }
 
-interface QuestionRow {
+export interface QuestionRow {
   answer_unit: string | null;
   choice_id: string | null;
   choice_label: string | null;
@@ -91,7 +91,7 @@ export interface DailyChallengeQuestion {
   wordBank: string[];
 }
 
-function requiredIdentifier(body: Record<string, unknown>, field: string): string {
+export function requiredIdentifier(body: Record<string, unknown>, field: string): string {
   const value = body[field];
   if (typeof value !== "string" || value.length < 1 || value.length > 100) {
     throw new HttpError(400, `Le champ ${field} est invalide.`);
@@ -108,7 +108,7 @@ function responseTime(body: Record<string, unknown>): number | null {
   return value as number;
 }
 
-function answerSubmission(body: Record<string, unknown>): AnswerSubmission {
+export function answerSubmission(body: Record<string, unknown>): AnswerSubmission {
   const choice = body.answerChoiceId;
   const answerText = body.answerText;
   const blankAnswers = body.blankAnswers;
@@ -236,6 +236,19 @@ async function challengeQuestions(
     .bind(challengeId)
     .all<QuestionRow>();
 
+  return buildQuestions(env, results, challengeId, isAdmin);
+}
+
+/**
+ * Regroupe les lignes SQL en questions prêtes à jouer, sans jamais exposer les réponses.
+ * La graine fixe l’ordre de mélange des propositions.
+ */
+export async function buildQuestions(
+  env: Env,
+  results: QuestionRow[],
+  seed: string,
+  isAdmin: boolean,
+): Promise<DailyChallengeQuestion[]> {
   const grouped = new Map<string, DailyChallengeQuestion>();
   const blanks = new Map<string, { answers: string[]; accepted: string[]; distractors: string[] }>();
   for (const row of results) {
@@ -287,16 +300,16 @@ async function challengeQuestions(
     wordBank: blanks.has(question.id)
       ? buildWordBank(
           { ...blanks.get(question.id)!, candidates: candidates.get(question.id) ?? [] },
-          `${challengeId}:${question.id}:words`,
+          `${seed}:${question.id}:words`,
         )
       : [],
     orderingItems: stableShuffle(
       question.orderingItems,
-      `${challengeId}:${question.id}:ordering`,
+      `${seed}:${question.id}:ordering`,
     ),
     matchingOptions: stableShuffle(
       question.matchingOptions,
-      `${challengeId}:${question.id}:matching`,
+      `${seed}:${question.id}:matching`,
     ),
   }));
 }

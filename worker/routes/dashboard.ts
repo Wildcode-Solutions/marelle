@@ -1,3 +1,4 @@
+import { liveStreak } from "../lib/date";
 import { HttpError, json } from "../lib/http";
 
 interface UserRow {
@@ -11,6 +12,7 @@ interface UserRow {
   xp: number;
   daily_goal_xp: number;
   current_streak: number;
+  last_activity_on: string | null;
   longest_streak: number;
   lives: number;
 }
@@ -85,6 +87,7 @@ export async function dashboard(
       u.xp,
       u.daily_goal_xp,
       u.current_streak,
+      u.last_activity_on,
       u.longest_streak,
       u.lives
     FROM users u
@@ -145,7 +148,8 @@ export async function dashboard(
       },
       xp: user.xp,
       level: Math.floor(user.xp / 100) + 1,
-      currentStreak: user.current_streak,
+      currentStreak: liveStreak(user.current_streak, user.last_activity_on),
+      lastActivityOn: user.last_activity_on,
       longestStreak: user.longest_streak,
       lives: user.lives,
     },

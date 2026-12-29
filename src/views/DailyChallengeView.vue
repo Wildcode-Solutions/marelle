@@ -8,6 +8,7 @@ import QuestionExercise from "@/components/exercise/QuestionExercise.vue";
 import MarelleTrack from "@/components/MarelleTrack.vue";
 import { api, ApiError } from "@/services/api";
 import { tileStatesFrom } from "@/services/marelle";
+import { markWidgetDone } from "@/services/widget";
 import type {
   DailyChallenge,
   DailyChallengeAnswerResponse,
@@ -213,6 +214,7 @@ async function finishChallenge(): Promise<void> {
     challenge.value = completedChallenge;
     if (completedChallenge) {
       initializeProgress(completedChallenge);
+      markWidgetDone(completedChallenge);
       await celebrateCompletion(completedChallenge);
     }
   } catch (error) {

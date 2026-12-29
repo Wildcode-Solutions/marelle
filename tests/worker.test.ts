@@ -1046,6 +1046,57 @@ describe("Marelle Worker API", () => {
       { method: "DELETE", headers: { Cookie: cookie } },
     );
     expect(lockedDeleteResponse.status).toBe(409);
+
+    // Entraînement : une erreur du jour attend le lendemain.
+    const reviewBody = async () =>
+      (await request("/api/review", { headers: { Cookie: cookie } })).json<{
+        dueCount: number;
+        questions: Array<{ id: string }>;
+        waitingCount: number;
+      }>();
+    const answerReviewWith = (answerChoiceId: string) =>
+      request("/api/review/answer", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body: JSON.stringify({ questionId: "q-french-noun", answerChoiceId }),
+      });
+    const ageMistake = () =>
+      env.DB.prepare(
+        `UPDATE user_question_progress SET last_answered_at = datetime('now', '-2 days')
+         WHERE user_id = ?1 AND question_id = 'q-french-noun'`,
+      )
+        .bind(registerBody.user.id)
+        .run();
+
+    await expect(reviewBody()).resolves.toEqual({ dueCount: 0, questions: [], waitingCount: 1 });
+    expect((await answerReviewWith("a-french-1")).status).toBe(409);
+
+    await ageMistake();
+    const dueBody = await reviewBody();
+    expect(dueBody.questions.map((question) => question.id)).toEqual(["q-french-noun"]);
+    expect(JSON.stringify(dueBody)).not.toContain("isCorrect");
+
+    // Ratée, elle reste dans la file ; réussie, elle en sort.
+    await expect((await answerReviewWith("a-french-1")).json()).resolves.toMatchObject({
+      feedback: { isCorrect: false, correctAnswer: "chat" },
+    });
+    await expect(reviewBody()).resolves.toMatchObject({ dueCount: 0, waitingCount: 1 });
+
+    await ageMistake();
+    const goodChoice = await env.DB.prepare(
+      "SELECT id FROM answer_choices WHERE question_id = 'q-french-noun' AND is_correct = 1",
+    ).first<{ id: string }>();
+    await expect((await answerReviewWith(goodChoice!.id)).json()).resolves.toMatchObject({
+      feedback: { isCorrect: true },
+    });
+    await expect(reviewBody()).resolves.toEqual({ dueCount: 0, questions: [], waitingCount: 0 });
+
+    // Une série interrompue s’affiche à 0.
+    await env.DB.prepare("UPDATE users SET last_activity_on = date('now', '-3 days') WHERE id = ?1")
+      .bind(registerBody.user.id)
+      .run();
+    const lapsed = await request("/api/dashboard", { headers: { Cookie: cookie } });
+    await expect(lapsed.json()).resolves.toMatchObject({ user: { currentStreak: 0 } });
   });
 
   it("creates and corrects the five extended question formats", async () => {

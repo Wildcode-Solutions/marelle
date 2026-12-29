@@ -35,6 +35,8 @@ import type {
   UpdatePasswordInput,
   UpdateProfileInput,
   UserRole,
+  QuestionSubmission,
+  ReviewResponse,
 } from "@/types/domain";
 
 export const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
@@ -173,6 +175,11 @@ export const api = {
   dashboard: () => requestJson<DashboardData>("/api/dashboard"),
   profile: () => requestJson<ProfileResponse>("/api/profile"),
   progression: () => requestJson<ProgressionResponse>("/api/progression"),
+  review: {
+    current: () => requestJson<ReviewResponse>("/api/review"),
+    answer: (input: QuestionSubmission & { questionId: string }) =>
+      postJson<Pick<DailyChallengeAnswerResponse, "feedback">>("/api/review/answer", input),
+  },
   dailyChallenge: {
     current: () => requestJson<DailyChallengeResponse>("/api/daily-challenge"),
     start: () => postJson<DailyChallengeResponse>("/api/daily-challenge/start"),

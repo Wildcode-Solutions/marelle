@@ -1,6 +1,7 @@
 import { computed, readonly, ref } from "vue";
 
 import { api, ApiError } from "@/services/api";
+import { clearWidget } from "@/services/widget";
 import type {
   AuthUser,
   LoginInput,
@@ -52,10 +53,12 @@ async function updatePassword(input: UpdatePasswordInput): Promise<void> {
 async function logout(): Promise<void> {
   await api.auth.logout();
   currentUser.value = null;
+  clearWidget();
 }
 
 function clear(): void {
   currentUser.value = null;
+  clearWidget();
 }
 
 export const auth = {

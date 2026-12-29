@@ -1,9 +1,11 @@
+import { liveStreak } from "../lib/date";
 import { HttpError, json } from "../lib/http";
 
 interface ProfileStatsRow {
   best_score_percentage: number;
   completed_challenges: number;
   current_streak: number;
+  last_activity_on: string | null;
   longest_streak: number;
   xp: number;
 }
@@ -51,6 +53,7 @@ export async function profileSummary(
       `SELECT
         u.xp,
         u.current_streak,
+        u.last_activity_on,
         u.longest_streak,
         (
           SELECT COUNT(*)
@@ -91,7 +94,7 @@ export async function profileSummary(
     stats: {
       xp: stats.xp,
       level: Math.floor(stats.xp / 100) + 1,
-      currentStreak: stats.current_streak,
+      currentStreak: liveStreak(stats.current_streak, stats.last_activity_on),
       longestStreak: stats.longest_streak,
       completedChallenges: stats.completed_challenges,
       bestScorePercentage: stats.best_score_percentage,

@@ -46,6 +46,7 @@ import {
 import { subjects } from "./routes/subjects";
 import { profileSummary } from "./routes/profile";
 import { progression } from "./routes/progression";
+import { answerReview, review } from "./routes/review";
 import {
   leagueMe,
   leagueLeaderboard,
@@ -216,6 +217,18 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       if (request.method !== "GET") return methodNotAllowed(request, ["GET"]);
       const user = await requireSessionUser(request, env);
       return progression(request, env, user);
+    }
+
+    case "/api/review": {
+      if (request.method !== "GET") return methodNotAllowed(request, ["GET"]);
+      const user = await requireSessionUser(request, env);
+      return review(request, env, user);
+    }
+
+    case "/api/review/answer": {
+      if (request.method !== "POST") return methodNotAllowed(request, ["POST"]);
+      const user = await requireSessionUser(request, env);
+      return answerReview(request, env, user.id);
     }
 
     case "/api/school-levels":

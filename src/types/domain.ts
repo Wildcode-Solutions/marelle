@@ -97,8 +97,17 @@ export interface ProgressionChallengeHistory {
   totalQuestions: number;
 }
 
+export interface ReviewResponse {
+  /** Erreurs à retravailler aujourd’hui ; une séance en propose au plus dix. */
+  dueCount: number;
+  questions: DailyChallengeQuestion[];
+  /** Erreurs trop récentes, qui reviendront un autre jour. */
+  waitingCount: number;
+}
+
 export interface ProgressionResponse {
   activity: ProgressionDay[];
+  review?: { due: number; waiting: number };
   history: ProgressionChallengeHistory[];
   mistakes: ProgressionMistake[];
   today: string;
@@ -464,7 +473,7 @@ export interface SubjectSummary {
 }
 
 export interface DashboardData {
-  user: UserSummary;
+  user: UserSummary & { lastActivityOn?: string | null };
   today: TodayProgress;
   subjects: SubjectSummary[];
 }

@@ -29,6 +29,12 @@ const router = createRouter({
       meta: { requiresAuth: true, focus: true },
     },
     {
+      path: "/entrainement",
+      name: "review",
+      component: () => import("@/views/ReviewView.vue"),
+      meta: { requiresAuth: true, focus: true },
+    },
+    {
       path: "/progression",
       name: "progress",
       component: () => import("@/views/ProgressView.vue"),
