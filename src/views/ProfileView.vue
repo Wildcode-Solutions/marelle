@@ -6,8 +6,10 @@ import { Capacitor } from "@capacitor/core";
 import AppIcon, { type IconName } from "@/components/AppIcon.vue";
 import EmojiPicker from "@/components/EmojiPicker.vue";
 import PageHeader from "@/components/PageHeader.vue";
+import RevisionReminder from "@/components/RevisionReminder.vue";
 import { api, ApiError } from "@/services/api";
 import { auth } from "@/services/auth";
+import { supportsRevisionReminders } from "@/services/revision-reminder";
 import type { ProfileResponse, SchoolLevel } from "@/types/domain";
 
 const router = useRouter();
@@ -406,6 +408,8 @@ onMounted(loadProfile);
             </li>
           </ul>
         </section>
+
+        <RevisionReminder v-if="supportsRevisionReminders" />
 
         <section class="card section profile-session" aria-labelledby="session-title">
           <div>
