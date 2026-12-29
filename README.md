@@ -162,6 +162,26 @@ npm run build
 Nginx doit utiliser `try_files $uri $uri/ /index.html;` pour que Vue Router fonctionne au
 rafraîchissement. Aucun proxy vers un port Node n’est nécessaire.
 
+### Déploiement automatique du front
+
+Le workflow GitHub Actions `CI` peut publier automatiquement `dist/` sur le VPS après chaque push
+sur `main` et seulement si les tests et la compilation réussissent. Il synchronise les fichiers
+vers `/var/www/projects/marelle/dist/` ; Nginx continue de servir ce dossier et de transmettre
+`/api` au Worker Cloudflare.
+
+Configurer ces secrets dans **Settings → Secrets and variables → Actions** du dépôt GitHub :
+
+| Secret | Valeur |
+| --- | --- |
+| `VPS_HOST` | Adresse publique ou nom DNS du VPS |
+| `VPS_USER` | Utilisateur SSH de déploiement, avec écriture dans `dist/` |
+| `VPS_SSH_PRIVATE_KEY` | Clé privée dédiée au déploiement |
+| `VPS_KNOWN_HOSTS` | Clé d’hôte SSH vérifiée du VPS, au format `known_hosts` |
+| `VPS_PORT` | Port SSH si différent de `22` (facultatif) |
+
+La clé SSH doit être installée côté VPS dans le compte de déploiement. Limiter ce compte à
+l’écriture du dossier `dist/` ; ne pas utiliser `root` pour la clé GitHub Actions.
+
 ## API
 
 | Méthode | Route | Description |
