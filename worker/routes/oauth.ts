@@ -75,8 +75,10 @@ function providerConfig(env: OAuthEnv, provider: Provider): { clientId: string; 
   return { clientId, clientSecret };
 }
 
-function callbackUrl(request: Request, provider: Provider): string {
-  return new URL(`/api/auth/oauth/${provider}/callback`, request.url).toString();
+function callbackUrl(request: Request, rawEnv: Env, provider: Provider): string {
+  const env = rawEnv as OAuthEnv;
+  const baseUrl = env.OAUTH_APP_URL || request.url;
+  return new URL(`/api/auth/oauth/${provider}/callback`, baseUrl).toString();
 }
 
 export function oauthStart(request: Request, rawEnv: Env, provider: Provider): Response {
@@ -84,7 +86,7 @@ export function oauthStart(request: Request, rawEnv: Env, provider: Provider): R
   const state = randomState();
   const url = new URL(provider === "google" ? GOOGLE_REDIRECT : APPLE_REDIRECT);
   url.searchParams.set("client_id", clientId);
-  url.searchParams.set("redirect_uri", callbackUrl(request, provider));
+  url.searchParams.set("redirect_uri", callbackUrl(request, rawEnv, provider));
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", provider === "google" ? "openid email profile" : "name email");
   url.searchParams.set("state", state);
@@ -98,6 +100,7 @@ async function exchangeCode(
   provider: Provider,
   code: string,
   config: { clientId: string; clientSecret: string },
+  env: OAuthEnv,
 ): Promise<Record<string, unknown>> {
   const response = await fetch(provider === "google" ? GOOGLE_TOKEN : APPLE_TOKEN, {
     method: "POST",
@@ -106,7 +109,7 @@ async function exchangeCode(
       code,
       client_id: config.clientId,
       client_secret: config.clientSecret,
-      redirect_uri: callbackUrl(request, provider),
+      redirect_uri: callbackUrl(request, env, provider),
       grant_type: "authorization_code",
     }),
   });
@@ -168,7 +171,7 @@ async function getProviderIdentity(
   code: string,
 ): Promise<ProviderIdentity> {
   const config = providerConfig(env, provider);
-  const tokens = await exchangeCode(request, provider, code, config);
+  const tokens = await exchangeCode(request, provider, code, config, env);
   if (provider === "apple") return appleIdentity(tokens.id_token, config.clientId);
   if (typeof tokens.access_token !== "string") throw new HttpError(401, "Google n’a pas renvoyé de jeton d’accès.");
   const response = await fetch(GOOGLE_USERINFO, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
