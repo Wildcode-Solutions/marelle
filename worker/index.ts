@@ -26,6 +26,7 @@ import {
 } from "./routes/admin-subjects";
 import { adminOverview } from "./routes/admin";
 import {
+  accountDeletionSettings,
   deleteAccount,
   login,
   logout,
@@ -57,7 +58,7 @@ import {
   adminProcessLeagues,
 } from "./routes/admin-leagues";
 import { currentLeagueWeek, processLeagueWeek } from "./lib/league";
-import { oauthCallback, oauthExchange, oauthStart } from "./routes/oauth";
+import { createAppleDeletionIntent, oauthCallback, oauthExchange, oauthStart, startAppleDeletion } from "./routes/oauth";
 
 function methodNotAllowed(request: Request, methods: string[]): Response {
   return json(request, { error: "Method not allowed" }, {
@@ -212,10 +213,20 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     }
 
     case "/api/account": {
-      if (request.method !== "DELETE") return methodNotAllowed(request, ["DELETE"]);
+      if (request.method !== "DELETE" && request.method !== "GET") return methodNotAllowed(request, ["GET", "DELETE"]);
       const user = await requireSessionUser(request, env);
+      if (request.method === "GET") return json(request, await accountDeletionSettings(env, user.id));
       return deleteAccount(request, env, user);
     }
+
+    case "/api/account/apple-deletion": {
+      if (request.method !== "POST") return methodNotAllowed(request, ["POST"]);
+      const user = await requireSessionUser(request, env);
+      return createAppleDeletionIntent(request, env, user.id);
+    }
+
+    case "/api/auth/oauth/apple/delete-account":
+      return request.method === "GET" ? startAppleDeletion(request, env) : methodNotAllowed(request, ["GET"]);
 
     case "/api/profile": {
       if (request.method !== "GET") return methodNotAllowed(request, ["GET"]);

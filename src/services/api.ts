@@ -1,3 +1,5 @@
+import { Capacitor } from "@capacitor/core";
+
 import type {
   AdminCatalog,
   AdminDailyChallenge,
@@ -39,7 +41,8 @@ import type {
   ReviewResponse,
 } from "@/types/domain";
 
-export const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+export const API_BASE_URL = (import.meta.env.VITE_API_URL ||
+  (Capacitor.isNativePlatform() ? "https://marelle.wildcode-solutions.com" : "")).replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(
@@ -103,8 +106,11 @@ function patchJson<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
-function deleteJson<T>(path: string): Promise<T> {
-  return requestJson<T>(path, { method: "DELETE" });
+function deleteJson<T>(path: string, body?: unknown): Promise<T> {
+  return requestJson<T>(path, {
+    method: "DELETE",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 }
 
 export const api = {
@@ -199,6 +205,11 @@ export const api = {
       patchJson<AuthResponse>("/api/auth/me", input),
     updatePassword: (input: UpdatePasswordInput) =>
       patchJson<{ success: true }>("/api/account/password", input),
+    deletionSettings: () => requestJson<{ method: "apple" | "password" | "session" }>("/api/account"),
+    deleteAccount: (currentPassword: string) =>
+      deleteJson<{ success: true }>("/api/account", { currentPassword, confirmed: true }),
+    confirmAppleDeletion: () =>
+      postJson<{ url: string }>("/api/account/apple-deletion", { confirmed: true }),
   },
   schoolLevels: () => requestJson<SchoolLevelsResponse>("/api/school-levels"),
   league: {

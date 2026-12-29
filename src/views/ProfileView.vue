@@ -421,6 +421,8 @@ onMounted(loadProfile);
             {{ isLoggingOut ? "Déconnexion…" : "Se déconnecter" }}
           </button>
           <p v-if="logoutError" class="notice notice--error" role="alert">{{ logoutError }}</p>
+          <RouterLink class="link-btn" :to="{ name: 'privacy' }">Politique de confidentialité</RouterLink>
+          <RouterLink class="link-btn" :to="{ name: 'delete-account' }">Supprimer mon compte</RouterLink>
         </section>
       </div>
     </div>

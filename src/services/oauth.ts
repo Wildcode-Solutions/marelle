@@ -15,6 +15,17 @@ const plugin = registerPlugin<MarelleAuthPlugin>("MarelleAuth");
 /** Sur iOS, partir sur la page du fournisseur ouvrirait Safari, sans retour vers l’application. */
 export const usesInAppOAuth = Capacitor.getPlatform() === "ios";
 
+export async function confirmAppleDeletionInApp(url: string): Promise<boolean> {
+  const destination = new URL(url);
+  destination.searchParams.set("app", "ios");
+  const result = await plugin.open({ url: destination.toString() });
+  if (!result.url) return false;
+  if (new URL(result.url).searchParams.get("deleted") !== "success") {
+    throw new Error("Apple n’a pas confirmé la suppression.");
+  }
+  return true;
+}
+
 function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

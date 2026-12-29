@@ -429,14 +429,31 @@ export async function deleteAccount(
   user: AuthUser,
 ): Promise<Response> {
   const body = await readJsonObject(request);
-  const currentPassword = requiredString(body, "currentPassword");
-  validatePassword(currentPassword);
-  await verifyCurrentPassword(env, user.id, currentPassword);
+  const { method } = await accountDeletionSettings(env, user.id);
+  if (method === "apple") throw new HttpError(409, "Confirme la suppression avec Apple.");
+  if (method === "password") {
+    const currentPassword = requiredString(body, "currentPassword");
+    validatePassword(currentPassword);
+    await verifyCurrentPassword(env, user.id, currentPassword);
+  } else if (body.confirmed !== true) {
+    throw new HttpError(400, "Confirme la suppression du compte.");
+  }
   await env.DB.prepare("DELETE FROM users WHERE id = ?1").bind(user.id).run();
 
   return json(request, { success: true }, {
     headers: { "Set-Cookie": expiredSessionCookie(request) },
   });
+}
+
+export async function accountDeletionSettings(env: Env, userId: string) {
+  const account = await env.DB.prepare(
+    `SELECT password_hash IS NOT NULL AS has_password,
+      EXISTS (SELECT 1 FROM oauth_identities WHERE user_id = users.id AND provider = 'apple') AS has_apple
+     FROM users WHERE id = ?1`,
+  ).bind(userId).first<{ has_password: number; has_apple: number }>();
+  if (!account) throw new HttpError(401, "Ce compte n’existe plus.");
+  const method = account.has_apple ? "apple" : account.has_password ? "password" : "session";
+  return { method } as const;
 }
 
 export async function logout(request: Request, env: Env): Promise<Response> {

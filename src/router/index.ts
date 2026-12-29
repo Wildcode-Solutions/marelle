@@ -47,6 +47,16 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: "/suppression-compte",
+      name: "delete-account",
+      component: () => import("@/views/DeleteAccountView.vue"),
+    },
+    {
+      path: "/confidentialite",
+      name: "privacy",
+      component: () => import("@/views/PrivacyView.vue"),
+    },
+    {
       path: "/admin",
       name: "admin",
       component: () => import("@/views/AdminView.vue"),

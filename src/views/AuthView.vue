@@ -21,7 +21,8 @@ const oauthError = computed(() => route.query.oauth === "error");
 
 async function startOAuth(provider: OAuthProvider): Promise<void> {
   if (!usesInAppOAuth) {
-    window.location.assign(`${API_BASE_URL}/api/auth/oauth/${provider}`);
+    const destination = destinationAfterLogin() === "/suppression-compte" ? "?return_to=delete-account" : "";
+    window.location.assign(`${API_BASE_URL}/api/auth/oauth/${provider}${destination}`);
     return;
   }
 
@@ -186,6 +187,7 @@ async function submit(): Promise<void> {
         </button>
       </div>
 
+      <RouterLink class="link-btn" :to="{ name: 'privacy' }">Politique de confidentialité</RouterLink>
       <p class="auth__switch">
         {{ isRegister ? "Tu as déjà un compte ?" : "Tu découvres Marelle ?" }}
         <RouterLink class="link-btn" :to="isRegister ? '/connexion' : '/inscription'">
