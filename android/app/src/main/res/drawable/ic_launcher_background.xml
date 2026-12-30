@@ -1,33 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="0"
-                android:startY="0"
-                android:endX="32.4"
-                android:endY="108"
-                android:type="linear">
-                <item android:color="#254C86" android:offset="0.0" />
-                <item android:color="#142B50" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="54"
-                android:centerY="37.8"
-                android:gradientRadius="54"
-                android:type="radial">
-                <item android:color="#2ED95652" android:offset="0.0" />
-                <item android:color="#00142B50" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <!-- Papier blanc Seyès -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Interlignes fines Seyès -->
+    <path
+        android:strokeColor="#EEF0FA"
+        android:strokeWidth="0.35"
+        android:pathData="M0,11.25H108 M0,13.5H108 M0,15.75H108 M0,20.25H108 M0,22.5H108 M0,24.75H108 M0,29.25H108 M0,31.5H108 M0,33.75H108 M0,38.25H108 M0,40.5H108 M0,42.75H108 M0,47.25H108 M0,49.5H108 M0,51.75H108 M0,56.25H108 M0,58.5H108 M0,60.75H108 M0,65.25H108 M0,67.5H108 M0,69.75H108 M0,74.25H108 M0,76.5H108 M0,78.75H108 M0,83.25H108 M0,85.5H108 M0,87.75H108 M0,92.25H108 M0,94.5H108 M0,96.75H108" />
+    <!-- Grands carreaux Seyès -->
+    <path
+        android:strokeColor="#D7DBF5"
+        android:strokeWidth="0.55"
+        android:pathData="M9,0V108 M18,0V108 M27,0V108 M36,0V108 M45,0V108 M54,0V108 M63,0V108 M72,0V108 M81,0V108 M90,0V108 M99,0V108 M0,9H108 M0,18H108 M0,27H108 M0,36H108 M0,45H108 M0,54H108 M0,63H108 M0,72H108 M0,81H108 M0,90H108 M0,99H108" />
+    <!-- Marge rose du cahier (dans la zone visible Android) -->
+    <path
+        android:strokeColor="#F0A3AD"
+        android:strokeWidth="1.0"
+        android:pathData="M27,0V108" />
 </vector>

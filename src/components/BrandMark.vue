@@ -15,109 +15,137 @@ const id = useId();
       aria-hidden="true"
     >
       <defs>
-        <linearGradient :id="`${id}-bg`" x1="0" y1="0" x2="0.3" y2="1">
-          <stop offset="0%" stop-color="#254C86" />
-          <stop offset="100%" stop-color="#142B50" />
+        <linearGradient :id="`${id}-yellow`" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#FFEA63" />
+          <stop offset="100%" stop-color="#FFD832" />
         </linearGradient>
-        <radialGradient :id="`${id}-glow`" cx="50%" cy="35%" r="50%">
-          <stop offset="0%" stop-color="#D95652" stop-opacity="0.18" />
-          <stop offset="100%" stop-color="#142B50" stop-opacity="0" />
+        <radialGradient :id="`${id}-palet`" cx="38%" cy="32%" r="68%">
+          <stop offset="0%" stop-color="#E94E5E" />
+          <stop offset="65%" stop-color="#D02F40" />
+          <stop offset="100%" stop-color="#A62030" />
         </radialGradient>
-        <linearGradient :id="`${id}-dome`" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#EE726D" />
-          <stop offset="100%" stop-color="#CE4844" />
-        </linearGradient>
-        <linearGradient :id="`${id}-gold`" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#FCE48B" />
-          <stop offset="100%" stop-color="#E6BC42" />
-        </linearGradient>
         <clipPath :id="`${id}-sq`">
           <rect width="1024" height="1024" rx="228" />
-        </clipPath>
-        <clipPath :id="`${id}-cl`">
-          <path
-            d="M 218.17 368.00 A 52 52 0 0 1 322.17 368.00 L 322.17 514.00 Q 322.17 534.00 302.17 534.00 L 238.17 534.00 Q 218.17 534.00 218.17 514.00 Z"
-          />
-        </clipPath>
-        <clipPath :id="`${id}-cr`">
-          <path
-            d="M 701.83 368.00 A 52 52 0 0 1 805.83 368.00 L 805.83 514.00 Q 805.83 534.00 785.83 534.00 L 721.83 534.00 Q 701.83 534.00 701.83 514.00 Z"
-          />
         </clipPath>
       </defs>
 
       <g :clip-path="`url(#${id}-sq)`">
-        <rect width="1024" height="1024" :fill="`url(#${id}-bg)`" />
-        <rect width="1024" height="1024" :fill="`url(#${id}-glow)`" />
-
-        <g transform="translate(512 512) scale(1.04) translate(-512 -512)">
-          <!-- Colonnes verticales -->
-          <path
-            d="M 218.17 368.00 A 52 52 0 0 1 322.17 368.00 L 322.17 514.00 Q 322.17 534.00 302.17 534.00 L 238.17 534.00 Q 218.17 534.00 218.17 514.00 Z"
-            fill="#EFEAD6"
-          />
-          <path
-            d="M 701.83 368.00 A 52 52 0 0 1 805.83 368.00 L 805.83 514.00 Q 805.83 534.00 785.83 534.00 L 721.83 534.00 Q 701.83 534.00 701.83 514.00 Z"
-            fill="#EFEAD6"
-          />
-          <rect x="218.17" y="544" width="104" height="104" rx="20" fill="#EFEAD6" />
-          <rect x="218.17" y="658" width="104" height="104" rx="20" fill="#EFEAD6" />
-          <rect x="701.83" y="544" width="104" height="104" rx="20" fill="#EFEAD6" />
-          <rect x="701.83" y="658" width="104" height="104" rx="20" fill="#EFEAD6" />
-
-          <!-- Ombres de pliage sous les bras diagonaux -->
-          <g :clip-path="`url(#${id}-cl)`">
-            <g transform="translate(270.17 378) rotate(45)">
-              <path
-                d="M 0 -64 L 76 -64 L 76 64 L 0 64 A 64 64 0 0 1 0 -64 Z"
-                fill="#0A172E"
-                opacity="0.24"
-              />
-            </g>
-          </g>
-          <g :clip-path="`url(#${id}-cr)`">
-            <g transform="translate(753.83 378) rotate(135)">
-              <path
-                d="M 0 -64 L 76 -64 L 76 64 L 0 64 A 64 64 0 0 1 0 -64 Z"
-                fill="#0A172E"
-                opacity="0.24"
-              />
-            </g>
-          </g>
-
-          <!-- Bras diagonaux en cases -->
-          <g transform="translate(270.17 368) rotate(45)">
-            <path
-              d="M 0 -52 L 32 -52 Q 52 -52 52 -32 L 52 32 Q 52 52 32 52 L 0 52 A 52 52 0 0 1 0 -52 Z"
-              fill="#FFFDF1"
-            />
-            <rect x="62" y="-52" width="104" height="104" rx="20" fill="#FFFDF1" />
-            <rect x="176" y="-52" width="104" height="104" rx="20" fill="#FFFDF1" />
-          </g>
-          <g transform="translate(753.83 368) rotate(135)">
-            <path
-              d="M 0 -52 L 32 -52 Q 52 -52 52 -32 L 52 32 Q 52 52 32 52 L 0 52 A 52 52 0 0 1 0 -52 Z"
-              fill="#FFFDF1"
-            />
-            <rect x="62" y="-52" width="104" height="104" rx="20" fill="#FFFDF1" />
-            <rect x="176" y="-52" width="104" height="104" rx="20" fill="#FFFDF1" />
-          </g>
-
-          <!-- Case centrale dorée -->
-          <g transform="translate(512 609.83) rotate(45)">
-            <rect x="-52" y="-52" width="104" height="104" rx="20" :fill="`url(#${id}-gold)`" />
-          </g>
-
-          <!-- Arche « Ciel » corail et étoile -->
-          <path
-            d="M 390 380 A 122 122 0 0 1 634 380 Q 634 396 618 396 L 406 396 Q 390 396 390 380 Z"
-            :fill="`url(#${id}-dome)`"
-          />
-          <path
-            d="M 512 302 Q 522 326 546 336 Q 522 346 512 370 Q 502 346 478 336 Q 502 326 512 302 Z"
-            fill="#FAE48E"
-          />
+        <!-- Papier Seyès -->
+        <rect width="1024" height="1024" fill="#FFFFFF" />
+        <g stroke="#EEF0FA" stroke-width="2">
+          <line x1="0" y1="60" x2="1024" y2="60" />
+          <line x1="0" y1="85" x2="1024" y2="85" />
+          <line x1="0" y1="111" x2="1024" y2="111" />
+          <line x1="0" y1="162" x2="1024" y2="162" />
+          <line x1="0" y1="188" x2="1024" y2="188" />
+          <line x1="0" y1="213" x2="1024" y2="213" />
+          <line x1="0" y1="264" x2="1024" y2="264" />
+          <line x1="0" y1="290" x2="1024" y2="290" />
+          <line x1="0" y1="316" x2="1024" y2="316" />
+          <line x1="0" y1="367" x2="1024" y2="367" />
+          <line x1="0" y1="392" x2="1024" y2="392" />
+          <line x1="0" y1="418" x2="1024" y2="418" />
+          <line x1="0" y1="469" x2="1024" y2="469" />
+          <line x1="0" y1="495" x2="1024" y2="495" />
+          <line x1="0" y1="520" x2="1024" y2="520" />
+          <line x1="0" y1="572" x2="1024" y2="572" />
+          <line x1="0" y1="597" x2="1024" y2="597" />
+          <line x1="0" y1="623" x2="1024" y2="623" />
+          <line x1="0" y1="674" x2="1024" y2="674" />
+          <line x1="0" y1="700" x2="1024" y2="700" />
+          <line x1="0" y1="725" x2="1024" y2="725" />
+          <line x1="0" y1="776" x2="1024" y2="776" />
+          <line x1="0" y1="802" x2="1024" y2="802" />
+          <line x1="0" y1="828" x2="1024" y2="828" />
+          <line x1="0" y1="879" x2="1024" y2="879" />
+          <line x1="0" y1="904" x2="1024" y2="904" />
+          <line x1="0" y1="930" x2="1024" y2="930" />
         </g>
+        <g stroke="#D7DBF5" stroke-width="3.5">
+          <line x1="34" y1="0" x2="34" y2="1024" />
+          <line x1="136.4" y1="0" x2="136.4" y2="1024" />
+          <line x1="238.8" y1="0" x2="238.8" y2="1024" />
+          <line x1="341.2" y1="0" x2="341.2" y2="1024" />
+          <line x1="443.6" y1="0" x2="443.6" y2="1024" />
+          <line x1="546" y1="0" x2="546" y2="1024" />
+          <line x1="648.4" y1="0" x2="648.4" y2="1024" />
+          <line x1="750.8" y1="0" x2="750.8" y2="1024" />
+          <line x1="853.2" y1="0" x2="853.2" y2="1024" />
+          <line x1="955.6" y1="0" x2="955.6" y2="1024" />
+          <line x1="0" y1="34" x2="1024" y2="34" />
+          <line x1="0" y1="136.4" x2="1024" y2="136.4" />
+          <line x1="0" y1="238.8" x2="1024" y2="238.8" />
+          <line x1="0" y1="341.2" x2="1024" y2="341.2" />
+          <line x1="0" y1="443.6" x2="1024" y2="443.6" />
+          <line x1="0" y1="546" x2="1024" y2="546" />
+          <line x1="0" y1="648.4" x2="1024" y2="648.4" />
+          <line x1="0" y1="750.8" x2="1024" y2="750.8" />
+          <line x1="0" y1="853.2" x2="1024" y2="853.2" />
+          <line x1="0" y1="955.6" x2="1024" y2="955.6" />
+        </g>
+        <!-- Marge rose du cahier -->
+        <line x1="136" y1="0" x2="136" y2="1024" stroke="#F0A3AD" stroke-width="8" />
+
+        <!-- Marelle en diagonale -->
+        <g transform="translate(550 526) rotate(39)">
+          <rect x="-77.5" y="257.3" width="155" height="155" rx="6" fill="#FFFFFF" fill-opacity="0.68" />
+          <rect x="-155" y="102.3" width="155" height="155" rx="6" fill="#FFFFFF" fill-opacity="0.55" />
+          <rect x="0" y="102.3" width="155" height="155" rx="6" fill="#FFFFFF" fill-opacity="0.55" />
+          <rect x="-77.5" y="-52.7" width="155" height="155" rx="6" fill="#FFFFFF" fill-opacity="0.55" />
+          <rect x="-155" y="-207.7" width="155" height="155" rx="6" fill="#FFFFFF" fill-opacity="0.55" />
+          <rect x="0" y="-207.7" width="155" height="155" rx="6" fill="#FFF6BD" fill-opacity="0.94" />
+
+          <!-- Dôme « Ciel » jaune surligneur -->
+          <path d="M -155 -207.7 A 155 155 0 0 1 155 -207.7 Z" :fill="`url(#${id}-yellow)`" />
+          <path
+            d="M -114.7 -240.3 Q 0 -303.8 114.7 -240.3"
+            stroke="#FFF8BA"
+            stroke-width="18"
+            stroke-linecap="round"
+            stroke-opacity="0.58"
+          />
+
+          <!-- Tracé bleu stylo -->
+          <g stroke="#2546D2" stroke-width="28" stroke-linejoin="round" stroke-linecap="round">
+            <rect x="-77.5" y="257.3" width="155" height="155" rx="8" />
+            <rect x="-155" y="102.3" width="155" height="155" rx="8" />
+            <rect x="0" y="102.3" width="155" height="155" rx="8" />
+            <rect x="-77.5" y="-52.7" width="155" height="155" rx="8" />
+            <rect x="-155" y="-207.7" width="155" height="155" rx="8" />
+            <rect x="0" y="-207.7" width="155" height="155" rx="8" />
+            <path d="M -155 -207.7 A 155 155 0 0 1 155 -207.7 Z" />
+          </g>
+
+          <!-- Coche verte (case 1) -->
+          <g transform="rotate(-39 0 334.8)">
+            <path
+              d="M -27.6 336.5 L -5.9 359.1 L 31.8 311.4"
+              stroke="#178050"
+              stroke-width="24"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </g>
+
+          <!-- Palet rouge corail -->
+          <g transform="rotate(-39 77.5 -130.2)">
+            <ellipse cx="81" cy="-120.7" rx="42.2" ry="39.6" fill="#141B38" fill-opacity="0.22" />
+            <circle cx="77.5" cy="-130.2" r="43.1" :fill="`url(#${id}-palet)`" />
+            <circle cx="77.5" cy="-130.2" r="40.8" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="3.2" />
+            <ellipse
+              cx="66.3"
+              cy="-142.3"
+              rx="12.9"
+              ry="7.3"
+              transform="rotate(-28 66.3 -142.3)"
+              fill="#FFFFFF"
+              fill-opacity="0.32"
+            />
+          </g>
+        </g>
+
+        <!-- Cadre bleu cahier -->
+        <rect x="18" y="18" width="988" height="988" rx="210" stroke="#2546D2" stroke-width="36" />
       </g>
     </svg>
     <span class="brand__name">marelle</span>

@@ -1,34 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Marelle en diagonale centrée dans la zone sûre 66dp -->
     <group
-        android:translateX="15.12"
-        android:translateY="15.12"
-        android:scaleX="0.0759375"
-        android:scaleY="0.0759375">
-        <path android:fillColor="#EFEAD6" android:pathData="M218.17,368.00 A52.00,52.00 0 0,1 322.17,368.00 L322.17,514.00 Q322.17,534.00 302.17,534.00 L238.17,534.00 Q218.17,534.00 218.17,514.00 Z" />
-        <path android:fillColor="#EFEAD6" android:pathData="M701.83,368.00 A52.00,52.00 0 0,1 805.83,368.00 L805.83,514.00 Q805.83,534.00 785.83,534.00 L721.83,534.00 Q701.83,534.00 701.83,514.00 Z" />
-        <path android:fillColor="#EFEAD6" android:pathData="M238.17,544.00 L302.17,544.00 Q322.17,544.00 322.17,564.00 L322.17,628.00 Q322.17,648.00 302.17,648.00 L238.17,648.00 Q218.17,648.00 218.17,628.00 L218.17,564.00 Q218.17,544.00 238.17,544.00 Z" />
-        <path android:fillColor="#EFEAD6" android:pathData="M238.17,658.00 L302.17,658.00 Q322.17,658.00 322.17,678.00 L322.17,742.00 Q322.17,762.00 302.17,762.00 L238.17,762.00 Q218.17,762.00 218.17,742.00 L218.17,678.00 Q218.17,658.00 238.17,658.00 Z" />
-        <path android:fillColor="#EFEAD6" android:pathData="M721.83,544.00 L785.83,544.00 Q805.83,544.00 805.83,564.00 L805.83,628.00 Q805.83,648.00 785.83,648.00 L721.83,648.00 Q701.83,648.00 701.83,628.00 L701.83,564.00 Q701.83,544.00 721.83,544.00 Z" />
-        <path android:fillColor="#EFEAD6" android:pathData="M721.83,658.00 L785.83,658.00 Q805.83,658.00 805.83,678.00 L805.83,742.00 Q805.83,762.00 785.83,762.00 L721.83,762.00 Q701.83,762.00 701.83,742.00 L701.83,678.00 Q701.83,658.00 721.83,658.00 Z" />
-        <group android:translateX="270.17" android:translateY="368.00" android:rotation="45">
-            <path android:fillColor="#FFFDF1" android:pathData="M0,-52.00 L32.00,-52.00 Q52.00,-52.00 52.00,-32.00 L52.00,32.00 Q52.00,52.00 32.00,52.00 L0,52.00 A52.00,52.00 0 0,1 0,-52.00 Z" />
-            <path android:fillColor="#FFFDF1" android:pathData="M82.00,-52.00 L146.00,-52.00 Q166.00,-52.00 166.00,-32.00 L166.00,32.00 Q166.00,52.00 146.00,52.00 L82.00,52.00 Q62.00,52.00 62.00,32.00 L62.00,-32.00 Q62.00,-52.00 82.00,-52.00 Z" />
-            <path android:fillColor="#FFFDF1" android:pathData="M196.00,-52.00 L260.00,-52.00 Q280.00,-52.00 280.00,-32.00 L280.00,32.00 Q280.00,52.00 260.00,52.00 L196.00,52.00 Q176.00,52.00 176.00,32.00 L176.00,-32.00 Q176.00,-52.00 196.00,-52.00 Z" />
+        android:translateX="56.53"
+        android:translateY="54.84"
+        android:rotation="39">
+        <!-- Fonds des cases -->
+        <path android:fillColor="#9EFFFFFF" android:pathData="M-5.8,19.26 h11.6 v11.6 h-11.6 z" />
+        <path android:fillColor="#80FFFFFF" android:pathData="M-11.6,7.66 h23.2 v11.6 h-23.2 z" />
+        <path android:fillColor="#80FFFFFF" android:pathData="M-5.8,-3.94 h11.6 v11.6 h-11.6 z" />
+        <path android:fillColor="#80FFFFFF" android:pathData="M-11.6,-15.54 h11.6 v11.6 h-11.6 z" />
+        <path android:fillColor="#EBFFF6BD" android:pathData="M0,-15.54 h11.6 v11.6 h-11.6 z" />
+
+        <!-- Dôme Ciel jaune surligneur -->
+        <path android:pathData="M-11.6,-15.54 A11.6,11.6 0 0,1 11.6,-15.54 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="-11.6"
+                    android:startY="-27.14"
+                    android:endX="11.6"
+                    android:endY="-15.54"
+                    android:type="linear">
+                    <item android:color="#FFEA63" android:offset="0.0" />
+                    <item android:color="#FFD832" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Tracé bleu stylo -->
+        <path
+            android:strokeColor="#2546D2"
+            android:strokeWidth="1.95"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M-5.8,19.26 h11.6 v11.6 h-11.6 z M-11.6,7.66 h11.6 v11.6 h-11.6 z M0,7.66 h11.6 v11.6 h-11.6 z M-5.8,-3.94 h11.6 v11.6 h-11.6 z M-11.6,-15.54 h11.6 v11.6 h-11.6 z M0,-15.54 h11.6 v11.6 h-11.6 z M-11.6,-15.54 A11.6,11.6 0 0,1 11.6,-15.54 Z" />
+
+        <!-- Coche verte (case 1) -->
+        <group
+            android:pivotX="0"
+            android:pivotY="25.06"
+            android:rotation="-39">
+            <path
+                android:strokeColor="#178050"
+                android:strokeWidth="1.65"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:pathData="M-2.06,25.18 L-0.44,26.88 L2.38,23.31" />
         </group>
-        <group android:translateX="753.83" android:translateY="368.00" android:rotation="135">
-            <path android:fillColor="#FFFDF1" android:pathData="M0,-52.00 L32.00,-52.00 Q52.00,-52.00 52.00,-32.00 L52.00,32.00 Q52.00,52.00 32.00,52.00 L0,52.00 A52.00,52.00 0 0,1 0,-52.00 Z" />
-            <path android:fillColor="#FFFDF1" android:pathData="M82.00,-52.00 L146.00,-52.00 Q166.00,-52.00 166.00,-32.00 L166.00,32.00 Q166.00,52.00 146.00,52.00 L82.00,52.00 Q62.00,52.00 62.00,32.00 L62.00,-32.00 Q62.00,-52.00 82.00,-52.00 Z" />
-            <path android:fillColor="#FFFDF1" android:pathData="M196.00,-52.00 L260.00,-52.00 Q280.00,-52.00 280.00,-32.00 L280.00,32.00 Q280.00,52.00 260.00,52.00 L196.00,52.00 Q176.00,52.00 176.00,32.00 L176.00,-32.00 Q176.00,-52.00 196.00,-52.00 Z" />
+
+        <!-- Palet rouge corail (case 6) -->
+        <group
+            android:pivotX="5.8"
+            android:pivotY="-9.74"
+            android:rotation="-39">
+            <path
+                android:fillColor="#38141B38"
+                android:pathData="M6.06,-12.16 A3.18,2.98 0 1,0 6.06,-6.20 A3.18,2.98 0 1,0 6.06,-12.16 Z" />
+            <path android:pathData="M5.8,-12.96 A3.22,3.22 0 1,0 5.8,-6.52 A3.22,3.22 0 1,0 5.8,-12.96 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:centerX="4.9"
+                        android:centerY="-10.8"
+                        android:gradientRadius="4.4"
+                        android:type="radial">
+                        <item android:color="#E94E5E" android:offset="0.0" />
+                        <item android:color="#D02F40" android:offset="0.65" />
+                        <item android:color="#A62030" android:offset="1.0" />
+                    </gradient>
+                </aapt:attr>
+            </path>
         </group>
-        <group android:translateX="512" android:translateY="609.83" android:rotation="45">
-            <path android:fillColor="#F4D66E" android:pathData="M-32.00,-52.00 L32.00,-52.00 Q52.00,-52.00 52.00,-32.00 L52.00,32.00 Q52.00,52.00 32.00,52.00 L-32.00,52.00 Q-52.00,52.00 -52.00,32.00 L-52.00,-32.00 Q-52.00,-52.00 -32.00,-52.00 Z" />
-        </group>
-        <path android:fillColor="#D95652" android:pathData="M390.00,380.00 A122.00,122.00 0 0,1 634.00,380.00 Q634.00,396.00 618.00,396.00 L406.00,396.00 Q390.00,396.00 390.00,380.00 Z" />
-        <path android:fillColor="#FAE48E" android:pathData="M512,302 Q522,326 546,336 Q522,346 512,370 Q502,346 478,336 Q502,326 512,302 Z" />
     </group>
 </vector>
