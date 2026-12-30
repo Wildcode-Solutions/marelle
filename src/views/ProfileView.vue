@@ -5,6 +5,7 @@ import { Capacitor } from "@capacitor/core";
 
 import AppIcon, { type IconName } from "@/components/AppIcon.vue";
 import EmojiPicker from "@/components/EmojiPicker.vue";
+import PasswordInput from "@/components/PasswordInput.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import RevisionReminder from "@/components/RevisionReminder.vue";
 import { api, ApiError } from "@/services/api";
@@ -343,10 +344,9 @@ onMounted(loadProfile);
             <p class="muted">Tes autres appareils seront déconnectés.</p>
             <label class="field">
               <span>Mot de passe actuel</span>
-              <input
+              <PasswordInput
                 v-model="currentPassword"
                 name="currentPassword"
-                type="password"
                 autocomplete="current-password"
                 minlength="8"
                 maxlength="128"
@@ -355,10 +355,9 @@ onMounted(loadProfile);
             </label>
             <label class="field">
               <span>Nouveau mot de passe</span>
-              <input
+              <PasswordInput
                 v-model="newPassword"
                 name="newPassword"
-                type="password"
                 autocomplete="new-password"
                 minlength="8"
                 maxlength="128"
@@ -367,10 +366,9 @@ onMounted(loadProfile);
             </label>
             <label class="field">
               <span>Confirme le nouveau mot de passe</span>
-              <input
+              <PasswordInput
                 v-model="newPasswordConfirmation"
                 name="newPasswordConfirmation"
-                type="password"
                 autocomplete="new-password"
                 minlength="8"
                 maxlength="128"

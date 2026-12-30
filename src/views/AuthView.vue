@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import BrandMark from "@/components/BrandMark.vue";
 import MarelleTrack from "@/components/MarelleTrack.vue";
+import PasswordInput from "@/components/PasswordInput.vue";
 import { API_BASE_URL, ApiError } from "@/services/api";
 import { auth } from "@/services/auth";
 import { authorizeInApp, usesInAppOAuth, type OAuthProvider } from "@/services/oauth";
@@ -132,10 +133,9 @@ async function submit(): Promise<void> {
 
         <label class="field">
           <span>Mot de passe</span>
-          <input
+          <PasswordInput
             v-model="password"
             name="password"
-            type="password"
             :autocomplete="isRegister ? 'new-password' : 'current-password'"
             minlength="8"
             maxlength="128"
@@ -146,10 +146,9 @@ async function submit(): Promise<void> {
 
         <label v-if="isRegister" class="field">
           <span>Confirme le mot de passe</span>
-          <input
+          <PasswordInput
             v-model="passwordConfirmation"
             name="passwordConfirmation"
-            type="password"
             autocomplete="new-password"
             minlength="8"
             maxlength="128"

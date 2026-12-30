@@ -5,6 +5,7 @@ import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import PageHeader from "@/components/PageHeader.vue";
+import PasswordInput from "@/components/PasswordInput.vue";
 import { api, ApiError, errorText } from "@/services/api";
 import { auth } from "@/services/auth";
 import { confirmAppleDeletionInApp, usesInAppOAuth } from "@/services/oauth";
@@ -94,7 +95,7 @@ async function submit(): Promise<void> {
         <form v-else-if="method" class="stack" @submit.prevent="submit">
           <label v-if="method === 'password'" class="field">
             <span>Mot de passe actuel</span>
-            <input v-model="password" type="password" autocomplete="current-password" maxlength="128" required />
+            <PasswordInput v-model="password" autocomplete="current-password" maxlength="128" required />
           </label>
           <p v-if="method === 'apple'">Confirme avec Apple pour retirer aussi l’autorisation donnée à Marelle.</p>
           <label>
