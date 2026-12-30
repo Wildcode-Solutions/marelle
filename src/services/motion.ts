@@ -1,6 +1,10 @@
+export function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 /** Fait glisser un élément depuis son ancienne position vers sa place actuelle. */
 export function slideFrom(element: Element | null | undefined, origin: DOMRect): void {
-  if (!element || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!element || prefersReducedMotion()) return;
   const target = element.getBoundingClientRect();
   element.animate(
     [

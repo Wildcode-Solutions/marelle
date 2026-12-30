@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <h1 id="result-title">Marelle terminée</h1>
-      <MarelleTrack :tiles="tiles" size="large" />
+      <MarelleTrack :tiles="tiles" size="large" :replay="showCompletionCelebration" />
       <dl class="result__facts">
         <div>
           <dt>Temps</dt>

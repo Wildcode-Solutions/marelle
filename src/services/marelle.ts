@@ -25,3 +25,18 @@ export function tileStatesFrom(
     return id === currentId ? "active" : "future";
   });
 }
+
+export function isAnswered(state: TileState): boolean {
+  return state === "correct" || state === "missed";
+}
+
+/**
+ * Où se trouve le palet : l’indice de sa case, -1 pour la Terre, ou le nombre de cases pour le Ciel.
+ * Entre deux questions, il attend sur la dernière case jouée.
+ */
+export function paletSpot(tiles: TileState[]): number {
+  const active = tiles.indexOf("active");
+  if (active >= 0) return active;
+  if (tiles.length > 0 && tiles.every(isAnswered)) return tiles.length;
+  return tiles.reduce((last, state, index) => (isAnswered(state) ? index : last), -1);
+}
